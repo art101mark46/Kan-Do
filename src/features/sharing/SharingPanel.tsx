@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ProjectShare, ProjectPermissions, UserProfile, useKanbanStore } from '../../store/useKanbanStore';
+import { HomeAssistantSettings } from '../shopping/HomeAssistantSettings';
 
 interface SharingPanelProps {
   isOpen: boolean;
   projectId: string;
   projectName: string;
+  canPairHomeAssistant: boolean;
   onClose: () => void;
 }
 
@@ -44,7 +46,7 @@ const PermissionChecks: React.FC<{
 
 const EMPTY_SHARES: ProjectShare[] = [];
 
-export const SharingPanel: React.FC<SharingPanelProps> = ({ isOpen, projectId, projectName, onClose }) => {
+export const SharingPanel: React.FC<SharingPanelProps> = ({ isOpen, projectId, projectName, canPairHomeAssistant, onClose }) => {
   const shares = useKanbanStore((state) => state.projectShares[projectId] || EMPTY_SHARES);
   const fetchShares = useKanbanStore((state) => state.fetchShares);
   const searchUsers = useKanbanStore((state) => state.searchUsers);
@@ -135,6 +137,7 @@ export const SharingPanel: React.FC<SharingPanelProps> = ({ isOpen, projectId, p
         </header>
 
         <div className="flex-1 space-y-6 overflow-y-auto p-3 sm:p-6">
+          {canPairHomeAssistant && <HomeAssistantSettings key={projectId} boardId={projectId} />}
           <section>
             <label htmlFor="share-user-search" className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200">Invite a user</label>
             <div className="relative">

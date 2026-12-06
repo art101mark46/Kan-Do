@@ -1,10 +1,28 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useKanbanStore } from '../../../store/useKanbanStore';
-import { Download, Upload } from 'lucide-react';
+import { Archive, ChevronDown, Download, Upload } from 'lucide-react';
 
 export const BackupControl: React.FC = () => {
   const { projects, columns, tasks, importStoreData } = useKanbanStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => document.removeEventListener('pointerdown', dismissOutside);
+  }, [open]);
+
+  function closeMenu() {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }
+
 
   const handleExport = () => {
     const dataStr = JSON.stringify({ projects, columns, tasks }, null, 2);
@@ -43,24 +61,42 @@ export const BackupControl: React.FC = () => {
   };
 
   return (
-    <div className="flex items-center gap-1 sm:gap-2">
+    <div ref={menuRef} className="relative"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          event.stopPropagation();
+          closeMenu();
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}>
       <button
-        onClick={handleExport}
-        className="p-2 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-md transition-colors border border-slate-300"
-        title="Export board data as JSON"
+        ref={buttonRef}
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls="backup-actions"
+        aria-label="Backup"
+        title="Import and export JSON"
+        className="flex items-center gap-1.5 rounded-md bg-slate-100 p-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:px-3 sm:py-1.5"
       >
-        <Download className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden sm:inline">Export JSON</span>
+        <Archive className="h-4 w-4" aria-hidden="true" />
+        <span className="hidden sm:inline">Backup</span>
+        <ChevronDown className="h-3 w-3" aria-hidden="true" />
       </button>
 
-      <button
-        onClick={() => fileInputRef.current?.click()}
-        className="p-2 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-md transition-colors border border-slate-300"
-        title="Import board data from JSON"
-      >
-        <Upload className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden sm:inline">Import JSON</span>
-      </button>
+      <div id="backup-actions" hidden={!open}
+        className="absolute right-0 top-full z-20 mt-2 w-40 rounded-lg border border-slate-200 bg-white p-1 text-sm text-slate-700 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+        <button type="button" onClick={() => { handleExport(); closeMenu(); }}
+          className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800">
+          <Download className="h-4 w-4" aria-hidden="true" /> Export JSON
+        </button>
+        <button type="button" onClick={() => { closeMenu(); fileInputRef.current?.click(); }}
+          className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800">
+          <Upload className="h-4 w-4" aria-hidden="true" /> Import JSON
+        </button>
+      </div>
 
       <input
         type="file"

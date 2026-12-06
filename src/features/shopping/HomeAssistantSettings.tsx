@@ -35,7 +35,7 @@ export function HomeAssistantSettings({ boardId }: { boardId: string }) {
   }
 
   return (
-    <details className="mt-3 border-t border-slate-200 pt-2 dark:border-slate-800"
+    <details className="rounded-lg border border-slate-200 px-3 pb-1 dark:border-slate-700"
       onToggle={(event) => { if (event.currentTarget.open && enabled === null) void request('GET'); }}>
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Home Assistant</summary>
       <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
@@ -59,7 +59,7 @@ export function HomeAssistantSettings({ boardId }: { boardId: string }) {
         Access is enabled. Replacing the token disconnects the previous connection.
       </p>}
       {token && (
-        <div className="mt-3">
+        <div className="mb-3 mt-3">
           <label className="flex flex-col gap-1 text-sm">Integration token
             <input value={token} readOnly onFocus={(event) => event.currentTarget.select()}
               className="w-full rounded-md border border-slate-300 bg-transparent px-2 py-2 font-mono dark:border-slate-700" />

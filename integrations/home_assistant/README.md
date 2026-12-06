@@ -12,7 +12,7 @@ Home Assistant loads a first install with a config flow without a restart. Marke
 
 ## Connect a shopping board
 
-1. Open the shopping board in the Kan-Do web app as its owner. Expand **Home Assistant**, select **Generate token**, and copy the token.
+1. Open the shopping board in the Kan-Do web app as its owner. Select **Share**, then expand **Home Assistant**, select **Generate token**, and copy the token.
 2. In Home Assistant, open **Settings → Devices & services → Add integration → Kan-Do**.
 3. Enter the Kan-Do base URL that Home Assistant can reach, such as `http://192.168.1.10:5000`, and paste the token.
 4. Open Home Assistant's **To-do lists** panel or add a To-do list card and select your Kan-Do entity.

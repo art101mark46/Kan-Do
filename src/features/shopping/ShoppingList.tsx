@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, ChevronDown, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { apiCall, useKanbanStore } from '../../store/useKanbanStore';
-import { HomeAssistantSettings } from './HomeAssistantSettings';
 import type { Task } from '../../types';
 
 const inputStyle = 'min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
@@ -17,11 +16,10 @@ function matchName(title: string) {
   return title.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-export function ShoppingList({ boardId, canEdit, canConvert, canPair, onTrash }: {
+export function ShoppingList({ boardId, canEdit, canConvert, onTrash }: {
   boardId: string;
   canEdit: boolean;
   canConvert: boolean;
-  canPair: boolean;
   onTrash: (item: Task) => void;
 }) {
   const columns = useKanbanStore((state) => state.columns);
@@ -305,7 +303,6 @@ export function ShoppingList({ boardId, canEdit, canConvert, canPair, onTrash }:
             Convert to Kanban
           </button>
         )}
-        {canPair && <HomeAssistantSettings boardId={boardId} />}
       </div>
     </section>
   );
