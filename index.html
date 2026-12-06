@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kan-Do Kanban</title>
+    <!-- Prevent flash of unstyled theme on load -->
+    <script>
+      try {
+        const stored = localStorage.getItem('kanban-storage');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed?.state?.darkMode) {
+            document.documentElement.classList.add('dark');
+          }
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="bg-slate-900 text-slate-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
