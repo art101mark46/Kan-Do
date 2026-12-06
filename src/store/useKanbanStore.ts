@@ -95,7 +95,7 @@ function columnApiFields(column: Partial<Column>) {
   };
 }
 
-function taskApiFields(task: Partial<Task>) {
+export function taskApiFields(task: Partial<Task>) {
   return {
     ...(task.columnId !== undefined ? { column_id: task.columnId } : {}),
     ...(task.title !== undefined ? { title: task.title } : {}),

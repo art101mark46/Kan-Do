@@ -4,7 +4,7 @@ Kan-Do is a self-hosted Kanban board for organizing projects, tasks and attachme
 
 ## Shopping list boards
 
-Choose **Shopping list** when creating a board. Add an item name and a whole-number quantity. Quantity starts at `1`. Existing quantities written as text remain visible. Checking an item moves it to the collapsible **Checked off** group. Uncheck an item to return it to the main list.
+Choose **Shopping list** when creating a board. Add an item name and a whole-number quantity. Quantity starts at `1`. Existing quantities written as text remain visible. Checking an item moves it to the collapsible **Checked off** group. Uncheck an item to return it to the main list. Use the pencil to edit its name or quantity, or delete it to move it to the current session’s Trash. These actions are also available in the checked-off group.
 
 People with permission to edit tasks can add and check off items. The board owner or an administrator can convert the shopping list to Kanban. Each item becomes a card in the **Items** column, with its quantity and checked status preserved.
 

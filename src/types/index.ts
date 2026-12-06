@@ -89,6 +89,7 @@ export interface TrashedItem {
   id: string;
   type: 'task' | 'project';
   originalData: Task | Project;
+  shoppingItem?: boolean;
   deletedAt: string;
 }
 

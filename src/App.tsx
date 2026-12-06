@@ -17,7 +17,7 @@ import { KanbanColumn } from './features/kanban/components/KanbanColumn';
 import { TaskModal } from './features/tasks/components/TaskModal';
 import { TrashModal } from './features/trash/components/TrashModal';
 import { BackupControl } from './features/backup/components/BackupControl';
-import { useKanbanStore } from './store/useKanbanStore';
+import { apiCall, taskApiFields, useKanbanStore } from './store/useKanbanStore';
 import { useOfflineStore } from './store/useOfflineStore';
 import { useAutoRefresh } from './features/offline/hooks/useAutoRefresh';
 import { OfflineSettingsModal } from './features/offline/components/OfflineSettingsModal';
@@ -242,10 +242,24 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleRestoreItem = (item: TrashedItem) => {
+  const handleRestoreItem = async (item: TrashedItem) => {
     if (item.type === 'task') {
       const task = item.originalData as Task;
-      addTask(task);
+      if (item.shoppingItem) {
+        try {
+          const response = await apiCall('/api/tasks', {
+            method: 'POST',
+            body: JSON.stringify({ id: task.id, ...taskApiFields(task) }),
+          });
+          const restored: Task = await response.json();
+          useKanbanStore.setState((state) => ({ tasks: [...state.tasks, restored] }));
+        } catch {
+          window.alert('Could not restore this item. Check your connection and that the board and column still exist.');
+          return;
+        }
+      } else {
+        addTask(task);
+      }
     } else if (item.type === 'project') {
       const proj = item.originalData as any;
       useKanbanStore.setState((state: any) => ({
@@ -520,7 +534,11 @@ export const App: React.FC = () => {
         {activeProject?.boardType === 'shopping' ? (
           <ShoppingList key={activeProjectId} boardId={activeProjectId}
             canEdit={canEditTasks || Boolean(currentUser?.isAdmin)}
-            canConvert={isOwner || Boolean(currentUser?.isAdmin)} />
+            canConvert={isOwner || Boolean(currentUser?.isAdmin)}
+            onTrash={(item) => setTrashItems((previous) => [{
+              id: `trash-shopping-${item.id}`, type: 'task', originalData: item,
+              deletedAt: new Date().toISOString(), shoppingItem: true,
+            }, ...previous])} />
         ) : (
         <DndContext
           sensors={sensors}
