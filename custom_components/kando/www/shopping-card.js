@@ -44,12 +44,12 @@ template.innerHTML = `
   <ha-card>
     <header><img alt="" width="28" height="28"><h2></h2></header>
     <label>Shopping list <select></select></label>
-    <form hidden>
+    <form hidden novalidate>
       <label class="name-input">Item <input name="item" maxlength="255" required></label>
       <label class="quantity-input">Quantity
         <input name="quantity" type="number" min="1" max="9007199254740991" step="1" value="1" inputmode="numeric">
       </label>
-      <button class="add" type="submit">Add</button>
+      <button class="add" type="button">Add</button>
     </form>
     <p class="error" role="alert" hidden></p>
     <p class="empty" role="status" hidden></p>
@@ -69,10 +69,13 @@ class KanDoShoppingCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' }).append(template.content.cloneNode(true));
-    this.shadowRoot.querySelector('header img').src = ICON_URL;
+    this.header = this.shadowRoot.querySelector('header');
+    this.logo = this.header.querySelector('img');
+    this.logo.src = ICON_URL;
     this.titleElement = this.shadowRoot.querySelector('h2');
     this.select = this.shadowRoot.querySelector('select');
     this.form = this.shadowRoot.querySelector('form');
+    this.addButton = this.form.querySelector('.add');
     this.itemInput = this.form.elements.namedItem('item');
     this.quantityInput = this.form.elements.namedItem('quantity');
     this.quantityLabel = this.shadowRoot.querySelector('.quantity-input');
@@ -88,25 +91,75 @@ class KanDoShoppingCard extends HTMLElement {
 
     this.select.addEventListener('change', () => this.selectList(this.select.value));
     this.render();
+    this.addButton.addEventListener('click', () => this.addItem());
     this.form.addEventListener('submit', (event) => {
       event.preventDefault();
-      const title = this.itemInput.value.trim();
-      if (!title) return;
-      const data = { item: title };
-      if (this.hasQuantity) data.description = this.quantityInput.value || '1';
-      void this.mutate('add_item', data, () => {
-        this.itemInput.value = '';
-        this.quantityInput.value = '1';
-        this.itemInput.focus();
-      });
+      this.addItem();
+    });
+    this.form.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      if (event.target !== this.itemInput && event.target !== this.quantityInput) return;
+      event.preventDefault();
+      this.addItem();
+    });
+  }
+
+  addItem() {
+    if (this.busy || !this.available || !(this.features & CREATE)) return;
+    const title = this.itemInput.value.trim();
+    if (!title) {
+      this.setError('Enter an item name.');
+      this.itemInput.focus();
+      return;
+    }
+    const data = { item: title };
+    if (this.hasQuantity) {
+      const quantity = this.quantityInput.value === '' ? 1 : this.quantityInput.valueAsNumber;
+      if (this.quantityInput.validity.badInput || !Number.isSafeInteger(quantity) || quantity < 1) {
+        this.setError('Enter a positive whole-number quantity.');
+        this.quantityInput.focus();
+        return;
+      }
+      data.description = String(quantity);
+    }
+    void this.mutate('add_item', data, () => {
+      this.itemInput.value = '';
+      this.quantityInput.value = '1';
+      this.itemInput.focus();
     });
   }
 
   static getStubConfig() { return {}; }
 
+  static getConfigForm() {
+    const labels = {
+      title: 'Title',
+      hide_title: 'Hide title',
+      hide_logo: 'Hide logo',
+      entity: 'Default shopping list',
+    };
+    return {
+      schema: [
+        { name: 'title', selector: { text: {} } },
+        { name: 'hide_title', selector: { boolean: {} } },
+        { name: 'hide_logo', selector: { boolean: {} } },
+        { name: 'entity', selector: { entity: { filter: [{ domain: 'todo' }] } } },
+      ],
+      computeLabel: ({ name }) => labels[name],
+      computeHelper: ({ name }) => ({
+        title: 'Leave blank to use Shopping.',
+        entity: 'The list shown when the card first opens. You can still switch lists.',
+      })[name],
+    };
+  }
+
   setConfig(config) {
+    if (config.entity !== this.config.entity) this.selectDefaultList = true;
     this.config = config;
-    this.titleElement.textContent = config.title || 'Shopping';
+    this.titleElement.textContent = String(config.title || '').trim() || 'Shopping';
+    this.titleElement.hidden = config.hide_title === true;
+    this.logo.hidden = config.hide_logo === true;
+    this.header.hidden = this.titleElement.hidden && this.logo.hidden;
     this.updateLists();
   }
 
@@ -147,7 +200,9 @@ class KanDoShoppingCard extends HTMLElement {
       }
       this.listKey = listKey;
     }
-    const next = [this.selected, this.config.entity, lists[0]?.entity_id]
+    const selected = this.selectDefaultList ? undefined : this.selected;
+    this.selectDefaultList = false;
+    const next = [selected, this.config.entity, lists[0]?.entity_id]
       .find((id) => lists.some((entity) => entity.entity_id === id));
     const previousEntity = this.entity;
     const wasAvailable = this.available;
@@ -233,7 +288,7 @@ class KanDoShoppingCard extends HTMLElement {
   render() {
     this.select.disabled = !this.entity || Boolean(this.busy);
     this.form.hidden = !this.available || !(this.features & CREATE);
-    this.form.querySelector('button').disabled = Boolean(this.busy);
+    this.addButton.disabled = Boolean(this.busy);
     this.quantityLabel.hidden = !this.hasQuantity;
     const open = this.items.filter((item) => item.status !== CHECKED);
     const checked = this.items.filter((item) => item.status === CHECKED);
