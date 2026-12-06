@@ -1,10 +1,29 @@
 # Kan-Do
 
-Kan-Do is a self-hosted Kanban board for organizing projects, tasks and attachments. It uses a React frontend, an Express API and PostgreSQL.
+Kan-Do is a self-hosted Kanban board for organizing projects, tasks and attachments. It uses a React frontend, an Express API and either SQLite or PostgreSQL.
 
-## Run with Docker
+## Try it with SQLite
 
-Build the image from this repository. Create a PostgreSQL database and an application user with permission to create tables and alter its own schema. Put these environment variables in a local file named `.env`.
+SQLite is built into the Node.js runtime and runs in the same container as Kan-Do. Choose SQLite for a trial or a single-instance installation. Build the image and create a local `.env` file with the following settings. Replace the placeholders with a generated signing secret and a unique password before starting.
+
+```dotenv
+DB_TYPE=sqlite
+JWT_SECRET=<generate with openssl rand -hex 32>
+BOOTSTRAP_ADMIN_PASSWORD=<unique password, at least 12 characters and at most 72 UTF-8 bytes>
+```
+
+```sh
+docker build -t kan-do .
+docker run --name kan-do --env-file .env -p 127.0.0.1:5000:5000 \
+  -v kan-do-data:/app/server/data \
+  -v kan-do-uploads:/app/server/uploads kan-do
+```
+
+Open `http://localhost:5000` and sign in as `admin`. Keep both volumes when replacing the container. The default database path is `./data/kan-do.sqlite`, relative to the server's working directory. Set `SQLITE_PATH` to override it. In Docker, keep the file and its SQLite journal on the same local volume. For a filesystem backup, stop Kan-Do before copying the data and uploads volumes.
+
+## Run with PostgreSQL
+
+PostgreSQL is the default when `DB_TYPE` is unset. You can also select it explicitly with `DB_TYPE=postgres`. Create a PostgreSQL database and an application user with permission to create tables and alter its own schema. Put these environment variables in a local file named `.env`.
 
 | Variable | Value |
 | --- | --- |
@@ -23,7 +42,7 @@ If PostgreSQL runs in another container, attach Kan-Do to the same Docker networ
 
 ## Development
 
-Use Node.js 24 and a separate PostgreSQL database. Install the locked dependencies and run the server with the same environment variables.
+Use Node.js 24. Install the locked dependencies and export the environment variables for your chosen database before starting the server. Use a separate PostgreSQL database when developing in PostgreSQL mode.
 
 ```sh
 npm ci
@@ -33,6 +52,10 @@ npm start --prefix server
 ```
 
 For Vite hot reload, run `npm run dev` in a second terminal. The default dev server proxies API calls to port 5000. `GET /api/health` checks database availability.
+
+## Database selection and existing data
+
+Database selection is a server setting. Every user of an installation uses the same database. Changing `DB_TYPE` opens the selected database independently. Existing boards, users and attachment records stay in their original database. This release includes no SQLite-to-PostgreSQL migration. Keep the original database and uploads volume if you plan to switch back.
 
 ## Upgrading from the original build
 

@@ -15,5 +15,11 @@ Archive
 **/*.zip
 **/*.dump
 **/*.sql
+!server/postgres.sql
+!server/sqlite.sql
 **/*.pem
 **/*.key
+
+data
+server/data
+**/*.sqlite*

@@ -15,6 +15,10 @@ Archive/
 *.tgz
 *.dump
 *.sql
+!/server/postgres.sql
+!/server/sqlite.sql
 *.sqlite*
 *.pem
 *.key
+
+data/

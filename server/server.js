@@ -1,5 +1,5 @@
 const express = require('express');
-const { Pool } = require('pg');
+const { createDatabase } = require('./database');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -12,11 +12,7 @@ const { createHmac, randomUUID } = require('node:crypto');
 const app = express();
 
 // All configuration is supplied by the container environment. No .env file is read.
-const { DATABASE_URL, DB_USER, DB_PASSWORD, DB_HOST, DB_NAME, JWT_SECRET } = process.env;
-const databaseConfig = DATABASE_URL ? { connectionString: DATABASE_URL } : {
-  user: DB_USER, password: DB_PASSWORD, host: DB_HOST, database: DB_NAME,
-  port: Number(process.env.DB_PORT || 5432),
-};
+const { JWT_SECRET } = process.env;
 const PORT = process.env.PORT || 5000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || './uploads';
 const CLIENT_DIST = process.env.CLIENT_DIST || '../dist';
@@ -36,7 +32,7 @@ app.use(express.json());
 app.use(express.static(path.resolve(CLIENT_DIST)));
 
 
-const pool = new Pool(databaseConfig);
+const { pool, databaseType, listParameter, usernameMatch, attachmentMatch } = createDatabase(resolvedClientDist);
 
 const uploadStorage = multer.diskStorage({
   destination: (_req, _file, callback) => callback(null, resolvedUploadDir),
@@ -123,118 +119,10 @@ const mapShare = (share) => ({
 // Initialize database tables and the default administrator.
 const initDb = async () => {
   try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS projects (
-        id VARCHAR(50) PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        color VARCHAR(50),
-        category VARCHAR(50),
-        archived BOOLEAN DEFAULT FALSE,
-        tags JSONB
-      );
+    await pool.initialize();
+    console.log(`${databaseType} tables verified/created`);
 
-      CREATE TABLE IF NOT EXISTS columns (
-        id VARCHAR(50) PRIMARY KEY,
-        project_id VARCHAR(50) REFERENCES projects(id) ON DELETE CASCADE,
-        title VARCHAR(255) NOT NULL,
-        color VARCHAR(50)
-      );
-
-      CREATE TABLE IF NOT EXISTS tasks (
-        id VARCHAR(50) PRIMARY KEY,
-        column_id VARCHAR(50) REFERENCES columns(id) ON DELETE CASCADE,
-        title TEXT NOT NULL,
-        notes TEXT,
-        tags JSONB,
-        assignee JSONB,
-        subtasks JSONB,
-        cost JSONB,
-        time JSONB,
-        comments JSONB,
-        attachments JSONB
-      );
-
-      CREATE TABLE IF NOT EXISTS users (
-        id VARCHAR(50) PRIMARY KEY,
-        username VARCHAR(100) UNIQUE NOT NULL,
-        password VARCHAR(255) NOT NULL,
-        is_admin BOOLEAN DEFAULT FALSE
-      );
-
-      ALTER TABLE projects ADD COLUMN IF NOT EXISTS owner_id VARCHAR(50) REFERENCES users(id);
-      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_date TIMESTAMP;
-      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority VARCHAR(10);
-      ALTER TABLE columns ADD COLUMN IF NOT EXISTS wip_limit INTEGER DEFAULT 0;
-      ALTER TABLE projects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
-      ALTER TABLE columns ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
-      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
-
-      CREATE TABLE IF NOT EXISTS conflict_votes (
-        id VARCHAR(50) PRIMARY KEY,
-        board_id VARCHAR(50) REFERENCES projects(id) ON DELETE CASCADE,
-        entity_type VARCHAR(20) NOT NULL,
-        entity_id VARCHAR(50) NOT NULL,
-        entity_title TEXT,
-        initiator_user_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
-        initiator_username VARCHAR(100),
-        fields JSONB NOT NULL DEFAULT '[]',
-        votes JSONB NOT NULL DEFAULT '[]',
-        deadline TIMESTAMP NOT NULL,
-        status VARCHAR(20) NOT NULL DEFAULT 'open',
-        resolution JSONB,
-        created_at TIMESTAMP DEFAULT NOW()
-      );
-
-      CREATE TABLE IF NOT EXISTS project_shares (
-        id VARCHAR(50) PRIMARY KEY,
-        project_id VARCHAR(50) REFERENCES projects(id) ON DELETE CASCADE,
-        user_id VARCHAR(50) REFERENCES users(id) ON DELETE CASCADE,
-        permissions JSONB DEFAULT '{"canEditTasks": false, "canEditSubtasks": false, "canComment": false}',
-        created_at TIMESTAMP DEFAULT NOW(),
-        UNIQUE(project_id, user_id)
-      );
-
-      CREATE TABLE IF NOT EXISTS stored_uploads (
-        filename TEXT PRIMARY KEY,
-        board_id VARCHAR(50) REFERENCES projects(id) ON DELETE SET NULL,
-        uploader_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY);
-
-      -- Register legacy files once from their existing task references.
-      -- Ambiguous filenames are left inaccessible until reviewed by an operator.
-      WITH migration AS (
-        INSERT INTO app_migrations (name) VALUES ('register_legacy_uploads')
-        ON CONFLICT DO NOTHING RETURNING name
-      ), legacy_uploads AS (
-        SELECT substring(attachment->>'fileUrl' FROM 10) AS filename,
-               min(c.project_id) AS board_id
-        FROM migration CROSS JOIN tasks t JOIN columns c ON c.id = t.column_id
-        CROSS JOIN LATERAL jsonb_array_elements(
-          CASE WHEN jsonb_typeof(t.attachments) = 'array' THEN t.attachments ELSE '[]'::jsonb END
-        ) AS attachment
-        WHERE attachment->>'fileUrl' ~ '^/uploads/[A-Za-z0-9._-]+$'
-        GROUP BY 1 HAVING count(DISTINCT c.project_id) = 1
-      )
-      INSERT INTO stored_uploads (filename, board_id)
-        SELECT filename, board_id FROM legacy_uploads ON CONFLICT DO NOTHING;
-
-      CREATE TABLE IF NOT EXISTS activity_log (
-        id VARCHAR(50) PRIMARY KEY,
-        user_id VARCHAR(50),
-        user_name VARCHAR(100),
-        project_id VARCHAR(50),
-        action VARCHAR(100),
-        entity_type VARCHAR(50),
-        entity_id VARCHAR(50),
-        description TEXT,
-        created_at TIMESTAMP DEFAULT NOW()
-      );
-    `);
-    console.log('PostgreSQL tables verified/created');
-
-    const userCount = await pool.query('SELECT COUNT(*) FROM users');
+    const userCount = await pool.query('SELECT COUNT(*) AS count FROM users');
     if (Number(userCount.rows[0].count) === 0) {
       const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
       if (!validPassword(password)) {
@@ -410,6 +298,7 @@ app.post('/api/auth/login', loginLimit, async (req, res) => {
 
 app.get('/api/health', async (_req, res) => {
   try {
+    await pool.query('SELECT 1');
     res.json({ status: 'ok' });
   } catch (err) {
     console.error('Health check error:', err.message);
@@ -450,13 +339,13 @@ app.get('/api/state', async (req, res) => {
     const projectIds = projectRows.map((project) => project.id);
 
     const columnsResult = projectIds.length > 0
-      ? await pool.query('SELECT * FROM columns WHERE project_id = ANY($1::varchar[])', [projectIds])
+      ? await pool.query(`SELECT * FROM columns WHERE project_id ${listParameter}`, [projectIds])
       : { rows: [] };
     const columnRows = columnsResult.rows;
     const columnIds = columnRows.map((column) => column.id);
 
     const tasksResult = columnIds.length > 0
-      ? await pool.query('SELECT * FROM tasks WHERE column_id = ANY($1::varchar[])', [columnIds])
+      ? await pool.query(`SELECT * FROM tasks WHERE column_id ${listParameter}`, [columnIds])
       : { rows: [] };
 
     const shares = {};
@@ -468,7 +357,7 @@ app.get('/api/state', async (req, res) => {
         `SELECT ps.id, ps.project_id, ps.user_id, u.username, ps.permissions
          FROM project_shares ps
          JOIN users u ON u.id = ps.user_id
-         WHERE ps.project_id = ANY($1::varchar[])`,
+         WHERE ps.project_id ${listParameter}`,
         [projectIds],
       );
       sharesResult.rows.forEach((share) => {
@@ -999,7 +888,7 @@ app.get('/api/users/search', async (req, res) => {
     const q = String(req.query.q || '');
     const result = await pool.query(
       `SELECT id, username, is_admin FROM users
-       WHERE username ILIKE $1 AND id <> $2
+       WHERE ${usernameMatch} AND id <> $2
        ORDER BY username ASC`,
       [`%${q}%`, req.user.id],
     );
@@ -1356,7 +1245,7 @@ app.post('/api/conflicts', async (req, res) => {
     const id = `cv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const result = await pool.query(
       `INSERT INTO conflict_votes (id, board_id, entity_type, entity_id, entity_title, initiator_user_id, initiator_username, fields, votes, deadline, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'[]'::jsonb,$9,'open') RETURNING *`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'[]',$9,'open') RETURNING *`,
       [id, boardId, entityType, entityId, entityTitle, req.user.id, req.user.username, JSON.stringify(fields), deadline],
     );
     const row = result.rows[0];
@@ -1604,7 +1493,7 @@ app.get('/api/files/:filename', async (req, res, next) => {
     const { rows } = await pool.query(
       `SELECT u.board_id, u.uploader_id, EXISTS (
          SELECT 1 FROM tasks t JOIN columns c ON c.id = t.column_id
-         WHERE c.project_id = u.board_id AND t.attachments @> jsonb_build_array(jsonb_build_object('fileUrl', $2::text))
+         WHERE c.project_id = u.board_id AND ${attachmentMatch}
        ) AS attached FROM stored_uploads u WHERE u.filename = $1`,
       [filename, `/uploads/${filename}`],
     );
@@ -1655,9 +1544,7 @@ const startServer = async () => {
   if (!JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) {
     throw new Error('Set JWT_SECRET to a random secret of at least 32 bytes.');
   }
-  if (!DATABASE_URL && !(DB_USER && DB_PASSWORD && DB_HOST && DB_NAME)) {
-    throw new Error('Set DATABASE_URL or all of DB_USER, DB_PASSWORD, DB_HOST and DB_NAME.');
-  }
+  pool.validateConfiguration();
   await initDb();
   return app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 };
