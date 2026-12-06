@@ -2,6 +2,14 @@
 
 Kan-Do is a self-hosted Kanban board for organizing projects, tasks and attachments. It uses a React frontend, an Express API and either SQLite or PostgreSQL.
 
+## Container images
+
+The [container workflow](https://github.com/art101mark46/Kan-Do/actions/workflows/container.yml) builds and smoke-tests the Linux amd64 image with SQLite and PostgreSQL. Successful builds on `main` publish to GitHub Container Registry as `ghcr.io/art101mark46/kan-do:sha-<12-character-commit>`. Version tags such as `v0.1.0` also publish an image with the same version tag. The workflow summary lists the exact image reference.
+
+For Unraid, enter that image reference in the container template's **Repository** field. Choose a specific tested tag. For an existing PostgreSQL installation, keep its database settings, network, port and upload mapping. Back up the database and uploads before upgrading. For a SQLite trial, use a separate container and a dedicated data volume.
+
+The commands below also work with a locally built image. To use a published image, omit the build step and replace `kan-do` at the end of the run command with the published image reference.
+
 ## Try it with SQLite
 
 SQLite is built into the Node.js runtime and runs in the same container as Kan-Do. Choose SQLite for a trial or a single-instance installation. Build the image and create a local `.env` file with the following settings. Replace the placeholders with a generated signing secret and a unique password before starting.

@@ -1,0 +1,102 @@
+name: Build and publish container
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LOCAL_IMAGE: kan-do:ci
+  REGISTRY_IMAGE: ghcr.io/art101mark46/kan-do
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Build Linux amd64 image
+        run: |
+          docker build --platform linux/amd64 --tag "$LOCAL_IMAGE" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+
+      - name: Smoke test SQLite and PostgreSQL
+        shell: bash
+        run: |
+          trap 'docker rm -f kan-do-sqlite kan-do-postgres kan-do-test-db >/dev/null 2>&1 || true; docker network rm kan-do-test >/dev/null 2>&1 || true' EXIT
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+
+          smoke_test() {
+            local name="$1" endpoint
+            for attempt in {1..45}; do
+              endpoint="$(docker port "$name" 5000/tcp)"
+              if curl -fsS --max-time 2 "http://$endpoint/api/health" >/dev/null 2>&1; then
+                break
+              fi
+              sleep 2
+            done
+            curl -fsS --max-time 5 "http://$endpoint/" | grep -i 'Kan-Do' || return 1
+            curl -fsS --max-time 5 "http://$endpoint/api/auth/login" \
+              -H 'Content-Type: application/json' \
+              --data "$(jq -nc '{username:"admin",password:env.BOOTSTRAP_ADMIN_PASSWORD}')" \
+              | jq -e '.user.isAdmin == true and (.token | length > 0)' >/dev/null
+          }
+
+          docker run -d --name kan-do-sqlite -p 127.0.0.1::5000 \
+            -e DB_TYPE=sqlite -e JWT_SECRET -e BOOTSTRAP_ADMIN_PASSWORD "$LOCAL_IMAGE"
+          smoke_test kan-do-sqlite || { docker logs kan-do-sqlite; exit 1; }
+
+          docker network create kan-do-test
+          docker run -d --name kan-do-test-db --network kan-do-test \
+            -e POSTGRES_USER=kando -e POSTGRES_DB=kando -e POSTGRES_PASSWORD postgres:17-alpine
+          for attempt in {1..45}; do
+            if docker exec kan-do-test-db pg_isready -h 127.0.0.1 -U kando -d kando; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec kan-do-test-db pg_isready -h 127.0.0.1 -U kando -d kando
+          docker run -d --name kan-do-postgres --network kan-do-test -p 127.0.0.1::5000 \
+            -e DB_HOST=kan-do-test-db -e DB_USER=kando -e DB_NAME=kando \
+            -e "DB_PASSWORD=$POSTGRES_PASSWORD" -e JWT_SECRET -e BOOTSTRAP_ADMIN_PASSWORD "$LOCAL_IMAGE"
+          smoke_test kan-do-postgres || { docker logs kan-do-postgres; exit 1; }
+
+      - name: Publish verified image
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* && ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tags must use vMAJOR.MINOR.PATCH with an optional prerelease suffix"
+            exit 1
+          fi
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image="$REGISTRY_IMAGE:sha-${GITHUB_SHA:0:12}"
+          docker tag "$LOCAL_IMAGE" "$image"
+          docker push "$image"
+          printf 'Published `%s`\n\n' "$image" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            version="$REGISTRY_IMAGE:$GITHUB_REF_NAME"
+            docker tag "$LOCAL_IMAGE" "$version"
+            docker push "$version"
+            printf 'Release tag `%s`\n' "$version" >> "$GITHUB_STEP_SUMMARY"
+          fi
