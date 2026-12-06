@@ -80,6 +80,7 @@ function projectApiFields(project: Partial<Project>) {
     ...(project.name !== undefined ? { name: project.name } : {}),
     ...(project.color !== undefined ? { color: project.color } : {}),
     ...(project.category !== undefined ? { category: project.category } : {}),
+    ...(project.boardType !== undefined ? { boardType: project.boardType } : {}),
     ...(project.archived !== undefined ? { archived: project.archived } : {}),
     ...(project.tags !== undefined ? { tags: project.tags } : {}),
   };
@@ -98,6 +99,8 @@ function taskApiFields(task: Partial<Task>) {
   return {
     ...(task.columnId !== undefined ? { column_id: task.columnId } : {}),
     ...(task.title !== undefined ? { title: task.title } : {}),
+    ...(task.quantity !== undefined ? { quantity: task.quantity } : {}),
+    ...(task.checked !== undefined ? { checked: task.checked } : {}),
     ...(task.notes !== undefined ? { notes: task.notes } : {}),
     ...(hasOwn(task, 'dueDate') ? { due_date: task.dueDate ?? null } : {}),
     ...(hasOwn(task, 'priority') ? { priority: task.priority ?? null } : {}),
@@ -274,7 +277,8 @@ export const useKanbanStore = create<KanbanStore>()(
             columns: Array.isArray(data.columns) ? data.columns : [],
             tasks: Array.isArray(data.tasks) ? data.tasks : [],
             projectShares: data.shares && typeof data.shares === 'object' ? data.shares : {},
-            activeProjectId: projects[0]?.id || '',
+            activeProjectId: projects.some((project: Project) => project.id === get().activeProjectId)
+              ? get().activeProjectId : projects[0]?.id || '',
           });
           await get().fetchUsers();
         } catch (err) {

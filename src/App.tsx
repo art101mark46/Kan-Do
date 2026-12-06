@@ -10,6 +10,8 @@ import {
   closestCorners,
   useDroppable,
 } from '@dnd-kit/core';
+import { CreateBoard } from './features/projects/components/CreateBoard';
+import { ShoppingList } from './features/shopping/ShoppingList';
 import { ProjectSidebar } from './features/projects/components/ProjectSidebar';
 import { KanbanColumn } from './features/kanban/components/KanbanColumn';
 import { TaskModal } from './features/tasks/components/TaskModal';
@@ -115,6 +117,7 @@ export const App: React.FC = () => {
   const [isSharingPanelOpen, setIsSharingPanelOpen] = useState(false);
   const [isActivityLogOpen, setIsActivityLogOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isCreateBoardOpen, setIsCreateBoardOpen] = useState(false);
   const [isOfflineModalOpen, setIsOfflineModalOpen] = useState(false);
 
   useEffect(() => {
@@ -367,10 +370,12 @@ export const App: React.FC = () => {
         projects={projects}
         activeProjectId={activeProjectId}
         onSelectProject={setActiveProject}
+        onCreateProject={() => { setIsSidebarOpen(false); setIsCreateBoardOpen(true); }}
         mobileOpen={isSidebarOpen}
         onMobileOpenChange={setIsSidebarOpen}
       />
 
+      {isCreateBoardOpen && <CreateBoard onClose={() => setIsCreateBoardOpen(false)} />}
       <main className="flex-1 flex flex-col min-w-0 bg-slate-200 dark:bg-slate-950 transition-colors relative">
         <header className="min-h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 px-3 py-2 sm:px-6 sm:py-0 justify-between shrink-0 transition-colors">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
@@ -429,7 +434,7 @@ export const App: React.FC = () => {
               <span className="hidden sm:inline">Logout</span>
             </button>
 
-            {activeProject && (
+            {activeProject && activeProject.boardType !== 'shopping' && (
               <button
                 type="button"
                 onClick={() => setIsOfflineModalOpen(true)}
@@ -512,6 +517,11 @@ export const App: React.FC = () => {
           onSyncComplete={() => void fetchInitialData()}
         />
 
+        {activeProject?.boardType === 'shopping' ? (
+          <ShoppingList key={activeProjectId} boardId={activeProjectId}
+            canEdit={canEditTasks || Boolean(currentUser?.isAdmin)}
+            canConvert={isOwner || Boolean(currentUser?.isAdmin)} />
+        ) : (
         <DndContext
           sensors={sensors}
           collisionDetection={closestCorners}
@@ -526,7 +536,7 @@ export const App: React.FC = () => {
                   <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100 text-2xl dark:bg-blue-950/50">📋</div>
                   <h2 className="text-xl font-bold text-slate-700 dark:text-slate-100">No boards yet</h2>
                   <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Create a board to start organizing your work.</p>
-                  <button type="button" onClick={() => { const name = prompt('Enter project name:'); if (name?.trim()) useKanbanStore.getState().addProject({ name: name.trim(), color: '#3b82f6', category: 'general', tags: [] }); }} className="mt-5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-500">Create your first board</button>
+                  <button type="button" onClick={() => setIsCreateBoardOpen(true)} className="mt-5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-500">Create your first board</button>
                 </div>
               </div>
             ) : <>
@@ -555,6 +565,7 @@ export const App: React.FC = () => {
           {/* Floating Drop Zone visible ONLY while dragging a task card */}
           {activeTaskId && <TrashDropZone />}
         </DndContext>
+        )}
       </main>
 
       {/* Task Creation & Edit Modal */}

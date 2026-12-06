@@ -5,7 +5,7 @@ const jsonColumns = new Set([
   'tags', 'assignee', 'subtasks', 'cost', 'time', 'comments', 'attachments',
   'permissions', 'fields', 'votes', 'resolution',
 ]);
-const booleanColumns = new Set(['archived', 'is_admin', 'attached']);
+const booleanColumns = new Set(['archived', 'is_admin', 'attached', 'checked']);
 
 function sqliteRow(row) {
   return Object.fromEntries(Object.entries(row).map(([name, value]) => {
@@ -58,6 +58,23 @@ function sqlitePool(clientDirectory) {
       connection.exec('BEGIN IMMEDIATE');
       try {
         connection.exec(fs.readFileSync(path.join(__dirname, 'sqlite.sql'), 'utf8'));
+        const migrations = [
+          ['projects', 'board_type', "TEXT NOT NULL DEFAULT 'kanban' CHECK (board_type IN ('kanban', 'shopping'))"],
+          ['tasks', 'quantity', 'TEXT CHECK (length(quantity) <= 40)'],
+          ['tasks', 'checked', 'INTEGER NOT NULL DEFAULT 0 CHECK (checked IN (0, 1))'],
+        ];
+        for (const [table, column, definition] of migrations) {
+          const columns = connection.prepare(`PRAGMA table_info(${table})`).all();
+          if (!columns.some(({ name }) => name === column)) {
+            connection.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+          }
+        }
+        connection.exec(`
+          CREATE TRIGGER IF NOT EXISTS kan_do_shopping_column AFTER INSERT ON projects
+          WHEN NEW.board_type = 'shopping' BEGIN
+            INSERT INTO columns (id, project_id, title) VALUES (NEW.id, NEW.id, 'Items');
+          END;
+        `);
         connection.exec('COMMIT');
       } catch (error) {
         connection.exec('ROLLBACK');

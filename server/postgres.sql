@@ -43,6 +43,22 @@ ALTER TABLE projects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()
 ALTER TABLE columns ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
 
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS board_type TEXT NOT NULL DEFAULT 'kanban'
+  CHECK (board_type IN ('kanban', 'shopping'));
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS quantity TEXT CHECK (length(quantity) <= 40);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS checked BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE OR REPLACE FUNCTION kan_do_create_shopping_column() RETURNS trigger AS $$
+BEGIN
+  INSERT INTO columns (id, project_id, title) VALUES (NEW.id, NEW.id, 'Items');
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS kan_do_shopping_column ON projects;
+CREATE TRIGGER kan_do_shopping_column AFTER INSERT ON projects
+  FOR EACH ROW WHEN (NEW.board_type = 'shopping') EXECUTE FUNCTION kan_do_create_shopping_column();
+
 CREATE TABLE IF NOT EXISTS conflict_votes (
   id VARCHAR(50) PRIMARY KEY,
   board_id VARCHAR(50) REFERENCES projects(id) ON DELETE CASCADE,

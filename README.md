@@ -2,6 +2,14 @@
 
 Kan-Do is a self-hosted Kanban board for organizing projects, tasks and attachments. It uses a React frontend, an Express API and either SQLite or PostgreSQL.
 
+## Shopping list boards
+
+Choose **Shopping list** when creating a board. Add an item name and an optional quantity such as `2 packs`. Checking an item moves it to the collapsible **Checked off** group. Uncheck an item to return it to the main list.
+
+People with permission to edit tasks can add and check off items. The board owner or an administrator can convert the shopping list to Kanban. Each item becomes a card in the **Items** column, with its quantity and checked status preserved.
+
+Shopping list changes require a connection to Kan-Do. Existing Kanban boards keep their current layout.
+
 ## Container images
 
 The [container workflow](https://github.com/art101mark46/Kan-Do/actions/workflows/container.yml) builds and smoke-tests the Linux amd64 image with SQLite and PostgreSQL. Successful builds on `main` publish to GitHub Container Registry as `ghcr.io/art101mark46/kan-do:sha-<12-character-commit>`. Version tags such as `v0.1.0` also publish an image with the same version tag. The workflow summary lists the exact image reference.

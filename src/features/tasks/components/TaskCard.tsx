@@ -148,6 +148,11 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onToggleSubtask, onCli
             </span>
           )}
           <h4 className="font-medium text-sm text-slate-800 dark:text-slate-100 leading-snug break-words">{task.title}</h4>
+          {(task.quantity || task.checked) && (
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 break-words">
+              {[task.quantity, task.checked && 'Checked off'].filter(Boolean).join(' · ')}
+            </p>
+          )}
         </div>
 
         {/* Main Card Comments Toggle Button */}

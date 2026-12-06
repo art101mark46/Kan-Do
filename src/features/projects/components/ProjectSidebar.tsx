@@ -6,6 +6,7 @@ interface ProjectSidebarProps {
   projects: Project[];
   activeProjectId: string;
   onSelectProject: (id: string) => void;
+  onCreateProject: () => void;
   mobileOpen?: boolean;
   onMobileOpenChange?: (open: boolean) => void;
 }
@@ -14,12 +15,13 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   projects,
   activeProjectId,
   onSelectProject,
+  onCreateProject,
   mobileOpen = false,
   onMobileOpenChange,
 }) => {
   // Pull feature flags and toggles from store (with fallbacks if undefined)
   const store = useKanbanStore() as any;
-  const { addProject, updateProject } = store;
+  const { updateProject } = store;
   const userPermissions = store.userPermissions || (() => ({ isOwner: true }));
 
   const showTime = store.showTime ?? true;
@@ -49,17 +51,6 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
 
   const activeProjects = projects.filter((p) => !p.archived);
   const archivedProjects = projects.filter((p) => p.archived);
-
-  const handleCreateProject = () => {
-    const name = prompt('Enter project name:');
-    if (!name) return;
-    addProject({
-      name,
-      color: '#3b82f6',
-      category: 'general',
-      tags: [],
-    });
-  };
 
   const handleRenameProject = (e: React.MouseEvent, project: Project) => {
     e.stopPropagation();
@@ -181,7 +172,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
         <div className="flex items-center gap-1.5 ml-auto">
           {!isCollapsed && (
             <button
-              onClick={handleCreateProject}
+              onClick={onCreateProject}
               className="text-xs bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 rounded transition-colors"
               title="Create New Project"
             >

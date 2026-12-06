@@ -47,6 +47,8 @@ export interface Task {
   id: string;
   columnId: string;
   title: string;
+  quantity?: string | null;
+  checked?: boolean;
   notes?: string;
   dueDate?: string; // ISO date string
   priority?: 'high' | 'medium' | 'low';
@@ -78,6 +80,7 @@ export interface Project {
   color: string;
   tags: Tag[];
   category: 'work' | 'home' | 'personal' | 'general';
+  boardType?: 'kanban' | 'shopping';
   archived?: boolean;
   ownerId?: string;
 }

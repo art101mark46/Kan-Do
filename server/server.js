@@ -85,6 +85,7 @@ const normalizeAliases = (body, aliases) => {
 const mapProject = (project) => ({
   ...project,
   ownerId: project.owner_id,
+  boardType: project.board_type,
 });
 
 const mapColumn = (column) => ({
@@ -381,11 +382,12 @@ app.get('/api/state', async (req, res) => {
 
 app.post('/api/projects', async (req, res) => {
   try {
-    const { id, name, color, category, archived, tags } = req.body || {};
+    const { id = randomUUID(), name, color, category, archived, tags, boardType = 'kanban' } = req.body || {};
+    if (!['kanban', 'shopping'].includes(boardType)) return res.status(400).json({ error: 'Invalid board type' });
     const result = await pool.query(
-      `INSERT INTO projects (id, name, color, category, archived, tags, owner_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-      [id, name, color, category, archived ?? false, jsonValue(tags ?? []), req.user.id],
+      `INSERT INTO projects (id, name, color, category, archived, tags, owner_id, board_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      [id, name, color, category, archived ?? false, jsonValue(tags ?? []), req.user.id, boardType],
     );
     const project = result.rows[0];
     await logActivity(pool, {
@@ -414,9 +416,13 @@ app.put('/api/projects/:id', async (req, res) => {
       return res.status(403).json({ error: 'Only the project owner can modify this project' });
     }
 
+    const body = req.body || {};
+    if (hasOwn(body, 'boardType') && body.boardType !== 'kanban') {
+      return res.status(400).json({ error: 'An existing shopping list can be converted to Kanban' });
+    }
     const { updates, values } = buildUpdates(
-      req.body || {},
-      { name: 'name', color: 'color', category: 'category', archived: 'archived', tags: 'tags' },
+      body,
+      { name: 'name', color: 'color', category: 'category', archived: 'archived', tags: 'tags', boardType: 'board_type' },
       new Set(['tags']),
     );
     if (updates.length === 0) {
@@ -707,13 +713,21 @@ const taskFields = {
   attachments: 'attachments',
   due_date: 'due_date',
   priority: 'priority',
+  quantity: 'quantity',
+  checked: 'checked',
 };
+
+const validListFields = (body) => (
+  (!hasOwn(body, 'quantity') || body.quantity === null || (typeof body.quantity === 'string' && [...body.quantity].length <= 40)) &&
+  (!hasOwn(body, 'checked') || typeof body.checked === 'boolean')
+);
 
 app.post('/api/tasks', async (req, res) => {
   try {
     const body = normalizeAliases(req.body || {}, { columnId: 'column_id', dueDate: 'due_date' });
+    if (!validListFields(body)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
     const {
-      id,
+      id = randomUUID(),
       column_id: columnId,
       title,
       notes,
@@ -726,6 +740,8 @@ app.post('/api/tasks', async (req, res) => {
       attachments,
       due_date: dueDate,
       priority,
+      quantity,
+      checked,
     } = body;
     const projectResult = await pool.query(
       'SELECT project_id FROM columns WHERE id = $1',
@@ -740,8 +756,8 @@ app.post('/api/tasks', async (req, res) => {
     }
 
     const result = await pool.query(
-      `INSERT INTO tasks (id, column_id, title, notes, tags, assignee, subtasks, cost, time, comments, attachments, due_date, priority)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+      `INSERT INTO tasks (id, column_id, title, notes, tags, assignee, subtasks, cost, time, comments, attachments, due_date, priority, quantity, checked)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *`,
       [
         id,
         columnId,
@@ -756,6 +772,8 @@ app.post('/api/tasks', async (req, res) => {
         jsonValue(attachments ?? []),
         dueDate ?? null,
         priority ?? null,
+        quantity ?? null,
+        checked ?? false,
       ],
     );
     const task = result.rows[0];
@@ -793,6 +811,7 @@ app.put('/api/tasks/:id', async (req, res) => {
     }
 
     const body = normalizeAliases(req.body || {}, { columnId: 'column_id', dueDate: 'due_date' });
+    if (!validListFields(body)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
     const moved = hasOwn(body, 'column_id') && body.column_id !== oldColumnId;
     let activityProjectId = oldProjectId;
     if (moved) {
@@ -1049,6 +1068,9 @@ app.post('/api/sync/push', async (req, res) => {
 
     const denied = () => res.status(403).json({ error: 'Board not found or access denied' });
     if (entityType === 'project') {
+      if (hasOwn(data, 'boardType') && !(
+        data.boardType === 'kanban' || (operation === 'create' && data.boardType === 'shopping')
+      )) return res.status(400).json({ error: 'Invalid board type' });
       if (entityId !== boardId) return denied();
       if (operation !== 'create' && !await canManageProject(req, boardId)) return denied();
     } else if (!await canEditProjectContent(req, boardId)) {
@@ -1059,6 +1081,8 @@ app.post('/api/sync/push', async (req, res) => {
       (operation === 'create' && data.project_id !== boardId) ||
       (hasOwn(data, 'project_id') && data.project_id !== boardId)
     )) return denied();
+
+    if (entityType === 'task' && !validListFields(data)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
 
     if (entityType === 'task' && (operation === 'create' || hasOwn(data, 'column_id'))) {
       const target = await pool.query('SELECT 1 FROM columns WHERE id = $1 AND project_id = $2', [data.column_id, boardId]);
@@ -1071,15 +1095,15 @@ app.post('/api/sync/push', async (req, res) => {
       if (operation === 'create') {
         await pool.query(
           `INSERT INTO tasks
-             (id, column_id, title, notes, tags, assignee, subtasks, cost, time, comments, attachments, due_date, priority, updated_at)
-           SELECT $1,c.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW()
+             (id, column_id, title, notes, tags, assignee, subtasks, cost, time, comments, attachments, due_date, priority, updated_at, quantity, checked)
+           SELECT $1,c.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW(),$15,$16
            FROM columns c WHERE c.id = $2 AND c.project_id = $14
            ON CONFLICT (id) DO NOTHING`,
           [
             data.id || entityId, data.column_id, data.title || '', data.notes || null,
             jsonValue(data.tags ?? []), jsonValue(data.assignee ?? null), jsonValue(data.subtasks ?? []),
             jsonValue(data.cost ?? null), jsonValue(data.time ?? null), jsonValue(data.comments ?? []),
-            jsonValue(data.attachments ?? []), data.due_date || null, data.priority || null, boardId,
+            jsonValue(data.attachments ?? []), data.due_date || null, data.priority || null, boardId, data.quantity ?? null, data.checked ?? false,
           ],
         );
       } else if (operation === 'update') {
@@ -1095,7 +1119,7 @@ app.post('/api/sync/push', async (req, res) => {
               isConflict = true;
               serverData = {
                 title: t.title, notes: t.notes, column_id: t.column_id,
-                due_date: t.due_date, priority: t.priority, tags: t.tags,
+                due_date: t.due_date, priority: t.priority, tags: t.tags, quantity: t.quantity, checked: t.checked,
                 assignee: t.assignee, subtasks: t.subtasks, cost: t.cost,
                 time: t.time, comments: t.comments, attachments: t.attachments,
               };
@@ -1154,17 +1178,17 @@ app.post('/api/sync/push', async (req, res) => {
     } else if (entityType === 'project') {
       if (operation === 'create') {
         await pool.query(
-          `INSERT INTO projects (id, name, color, category, archived, tags, owner_id, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW()) ON CONFLICT (id) DO NOTHING`,
+          `INSERT INTO projects (id, name, color, category, archived, tags, owner_id, updated_at, board_type)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW(),$8) ON CONFLICT (id) DO NOTHING`,
           [
             data.id || entityId, data.name, data.color, data.category,
-            data.archived ?? false, jsonValue(data.tags ?? []), req.user.id,
+            data.archived ?? false, jsonValue(data.tags ?? []), req.user.id, data.boardType ?? 'kanban',
           ],
         );
       } else if (operation === 'update') {
         const { updates, values } = buildUpdates(
           data,
-          { name: 'name', color: 'color', category: 'category', archived: 'archived', tags: 'tags' },
+          { name: 'name', color: 'color', category: 'category', archived: 'archived', tags: 'tags', boardType: 'board_type' },
           new Set(['tags']),
         );
         if (updates.length > 0) {
@@ -1423,7 +1447,7 @@ app.get('/api/offline/prefetch', async (req, res) => {
       const placeholders = columnIds.map((_, i) => `$${i + 1}`).join(', ');
       const tasksResult = await pool.query(
         `SELECT id, column_id, title, notes, tags, assignee, subtasks, cost, time,
-                comments, attachments, due_date, priority, updated_at
+                comments, attachments, due_date, priority, quantity, checked, updated_at
          FROM tasks WHERE column_id IN (${placeholders})`,
         columnIds,
       );
