@@ -14,7 +14,7 @@ Shopping list changes require a connection to Kan-Do. Existing Kanban boards kee
 
 ## Home Assistant
 
-The [Home Assistant integration](integrations/home_assistant/README.md) can mirror one shopping list as a read-only to-do entity. Install it from Home Assistant Marketplace and pair a board using the token generated in Kan-Do.
+The [Home Assistant integration](integrations/home_assistant/README.md) can mirror one shopping list as a to-do entity with optional editing access. Install it from Home Assistant Marketplace and pair a board using the token generated in Kan-Do.
 
 ## Container images
 

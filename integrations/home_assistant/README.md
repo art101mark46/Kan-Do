@@ -1,6 +1,6 @@
 # Kan-Do for Home Assistant
 
-Kan-Do can mirror a shopping board in Home Assistant as a read-only to-do list. It displays quantities and checked status and refreshes every 30 seconds.
+Kan-Do can mirror a shopping board in Home Assistant as a to-do list. It displays quantities and checked status and refreshes every 30 seconds. Read-only pairing is the default.
 
 ## Install from Marketplace
 
@@ -17,6 +17,6 @@ Home Assistant loads a first install with a config flow without a restart. Marke
 3. Enter the Kan-Do base URL that Home Assistant can reach, such as `http://192.168.1.10:5000`, and paste the token.
 4. Open Home Assistant's **To-do lists** panel or add a To-do list card and select your Kan-Do entity.
 
-Pairing takes effect immediately. Each token allows Home Assistant to read only the selected list. Kan-Do shows the token only when it is created. Use HTTPS if the connection leaves a trusted local network.
+Pairing takes effect immediately. Each token is limited to the selected list. To add, rename, check off or remove items from Home Assistant, select **Allow Home Assistant to edit this list with the new token** before generating or replacing the token. An existing read-only connection can use **Reconfigure** in Home Assistant to switch tokens. Enter a whole-number quantity in the Home Assistant item’s **Description** field. Items removed from Home Assistant are deleted from the board. Kan-Do shows the token only when it is created. Use HTTPS if the connection leaves a trusted local network.
 
 To disconnect a board, select **Revoke access** in Kan-Do. To reconnect, select **Replace token**, then use the Kan-Do integration's **Reconfigure** menu in Home Assistant and enter the replacement. The earlier preview's environment variables are superseded by this setup.

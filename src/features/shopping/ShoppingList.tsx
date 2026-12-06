@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Check, ChevronDown, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { apiCall, useKanbanStore } from '../../store/useKanbanStore';
 import type { Task } from '../../types';
@@ -38,6 +38,40 @@ export function ShoppingList({ boardId, canEdit, canConvert, onTrash }: {
   const [duplicateId, setDuplicateId] = useState<string | null>(null);
   const duplicate = remaining.find((item) => item.id === duplicateId);
   const [editing, setEditing] = useState<{ item: Task; title: string; quantity: string } | null>(null);
+
+  useEffect(() => {
+    if (busy) return;
+    const controller = new AbortController();
+    let refreshing = false;
+    async function refresh() {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const response = await apiCall(`/api/sync/state?boardId=${encodeURIComponent(boardId)}`,
+          { signal: controller.signal });
+        const { columns: updatedColumns, tasks: updatedTasks } = await response.json();
+        if (controller.signal.aborted) return;
+        useKanbanStore.setState((state) => {
+          const previousIds = new Set(state.columns.filter((column) => column.projectId === boardId).map((column) => column.id));
+          return {
+            columns: [...state.columns.filter((column) => column.projectId !== boardId), ...updatedColumns],
+            tasks: [...state.tasks.filter((task) => !previousIds.has(task.columnId)), ...updatedTasks],
+          };
+        });
+      } catch {
+        // Retain the current list if the background refresh fails.
+      } finally {
+        refreshing = false;
+      }
+    }
+    const interval = window.setInterval(() => void refresh(), 10_000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [boardId, busy]);
 
   async function save(action: () => Promise<void>) {
     if (busy) return;

@@ -1,7 +1,7 @@
 """Read the single shopping list exposed by a Kan-Do server."""
 
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
@@ -31,6 +31,7 @@ class ShoppingList:
     id: str
     name: str
     items: tuple[ShoppingItem, ...]
+    writable: bool
 
 
 def normalize_url(value: str) -> str:
@@ -74,14 +75,17 @@ def _decode_list(data: object) -> ShoppingList:
         items.append(
             ShoppingItem(entry["id"], entry["title"], entry.get("quantity"), entry["checked"])
         )
-    return ShoppingList(data["id"], data["name"], tuple(items))
+    return ShoppingList(data["id"], data["name"], tuple(items), data.get("writable") is True)
+
+
+FEED_PATH = "/api/integrations/home-assistant/shopping-list"
 
 
 async def async_fetch_list(session: ClientSession, url: str, token: str) -> ShoppingList:
     """Fetch one list, without forwarding credentials through redirects."""
     try:
         async with session.get(
-            f"{url}/api/integrations/home-assistant/shopping-list",
+            f"{url}{FEED_PATH}",
             headers={"Authorization": f"Bearer {token}"},
             allow_redirects=False,
             timeout=ClientTimeout(total=10),
@@ -95,3 +99,23 @@ async def async_fetch_list(session: ClientSession, url: str, token: str) -> Shop
             return _decode_list(await response.json())
     except (ClientError, TimeoutError, ValueError):
         raise KanDoError("Could not read the shopping list from Kan-Do.") from None
+
+async def async_write_item(session, url, token, method, item_id=None, fields=None):
+    """Send a board-scoped shopping item edit to Kan-Do."""
+    path = f"{url}{FEED_PATH}/items"
+    if item_id is not None:
+        path += "/" + quote(item_id, safe="")
+    try:
+        async with session.request(
+            method, path, json=fields, headers={"Authorization": f"Bearer {token}"},
+            allow_redirects=False, timeout=ClientTimeout(total=10),
+        ) as response:
+            if response.status in (201, 204):
+                return
+            if response.status == 403:
+                raise KanDoError("Pair this list with a token that allows editing.")
+            if response.status == 404:
+                raise KanDoError("The shopping list or item is no longer available.")
+            raise KanDoError(f"Kan-Do could not save the item (HTTP {response.status}).")
+    except (ClientError, TimeoutError):
+        raise KanDoError("Could not save the shopping item in Kan-Do.") from None

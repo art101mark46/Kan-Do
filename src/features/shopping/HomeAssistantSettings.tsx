@@ -3,6 +3,7 @@ import { apiCall } from '../../store/useKanbanStore';
 
 export function HomeAssistantSettings({ boardId }: { boardId: string }) {
   const endpoint = `/api/projects/${encodeURIComponent(boardId)}/home-assistant`;
+  const [writable, setWritable] = useState(false);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
@@ -15,7 +16,7 @@ export function HomeAssistantSettings({ boardId }: { boardId: string }) {
     setError('');
     setCopied(false);
     try {
-      const response = await apiCall(endpoint, { method });
+      const response = await apiCall(endpoint, { method, ...(method === 'POST' && { body: JSON.stringify({ writable }) }) });
       if (method === 'POST') {
         const data = await response.json();
         setToken(data.token);
@@ -39,8 +40,15 @@ export function HomeAssistantSettings({ boardId }: { boardId: string }) {
       onToggle={(event) => { if (event.currentTarget.open && enabled === null) void request('GET'); }}>
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Home Assistant</summary>
       <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
-        Pair this board with Home Assistant to show it as a read-only to-do list.
+        Pair this board with Home Assistant. Choose whether the new token can edit this list.
       </p>
+      {enabled !== null && (
+        <label className="mb-2 flex min-h-10 items-center gap-2 text-sm">
+          <input type="checkbox" checked={writable} disabled={busy}
+            onChange={(event) => setWritable(event.target.checked)} className="h-5 w-5 accent-blue-600" />
+          Allow Home Assistant to edit this list with the new token
+        </label>
+      )}
       {enabled !== null && (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void request('POST')} disabled={busy}

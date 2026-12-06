@@ -309,9 +309,14 @@ app.get('/api/health', async (_req, res) => {
 
 const integrationTokenHash = (token) => createHash('sha256').update(token).digest('hex');
 
-app.get('/api/integrations/home-assistant/shopping-list', async (req, res, next) => {
+const homeAssistantFeed = '/api/integrations/home-assistant/shopping-list';
+const readIntegrationToken = (req) => /^Bearer (kando_(?:rw_)?[a-f0-9]{64})$/i
+  .exec(req.get('Authorization') || '')?.[1];
+const activeShoppingBoard = "p.board_type = 'shopping' AND COALESCE(p.archived, FALSE) = FALSE";
+
+app.get(homeAssistantFeed, async (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
-  const token = /^Bearer (kando_[a-f0-9]{64})$/i.exec(req.get('Authorization') || '')?.[1];
+  const token = readIntegrationToken(req);
   if (!token) return res.status(401).json({ error: 'Invalid integration token' });
 
   try {
@@ -319,17 +324,94 @@ app.get('/api/integrations/home-assistant/shopping-list', async (req, res, next)
       `SELECT p.id AS board_id, p.name, t.id, t.title, t.quantity, t.checked
        FROM home_assistant_tokens h JOIN projects p ON p.id = h.board_id
        LEFT JOIN columns c ON c.project_id = p.id LEFT JOIN tasks t ON t.column_id = c.id
-       WHERE h.token_hash = $1 AND p.board_type = 'shopping' AND COALESCE(p.archived, FALSE) = FALSE
+       WHERE h.token_hash = $1 AND ${activeShoppingBoard}
        ORDER BY t.checked, t.updated_at, t.id`, [integrationTokenHash(token)],
     );
     if (rows.length === 0) return res.status(401).json({ error: 'Shopping list unavailable or invalid token' });
     res.json({
       id: rows[0].board_id,
       name: rows[0].name,
+      writable: token.startsWith('kando_rw_'),
       items: rows.filter((row) => row.id !== null).map(({ id, title, quantity, checked }) => ({
         id, title, quantity, checked,
       })),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const requireIntegrationWriter = (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  const token = readIntegrationToken(req);
+  if (!token?.startsWith('kando_rw_')) return res.status(403).json({ error: 'Write access is required' });
+  req.integrationHash = integrationTokenHash(token);
+  next();
+};
+
+const integrationColumns = `SELECT c.id FROM columns c
+  JOIN projects p ON p.id = c.project_id JOIN home_assistant_tokens h ON h.board_id = p.id
+  WHERE h.token_hash = $1 AND ${activeShoppingBoard}`;
+
+const integrationItemFields = (body) => {
+  const fields = {};
+  if (hasOwn(body, 'title')) {
+    if (typeof body.title !== 'string' || !body.title.trim() || body.title.length > 255) return null;
+    fields.title = body.title.trim();
+  }
+  if (hasOwn(body, 'quantity')) {
+    if (!Number.isSafeInteger(body.quantity) || body.quantity < 1) return null;
+    fields.quantity = String(body.quantity);
+  }
+  if (hasOwn(body, 'checked')) {
+    if (typeof body.checked !== 'boolean') return null;
+    fields.checked = body.checked;
+  }
+  return fields;
+};
+
+app.post(`${homeAssistantFeed}/items`, requireIntegrationWriter, async (req, res, next) => {
+  const fields = integrationItemFields(req.body || {});
+  if (!fields?.title) return res.status(400).json({ error: 'Invalid shopping item' });
+  try {
+    const result = await pool.query(
+      `INSERT INTO tasks (id, column_id, title, quantity, checked, tags, subtasks)
+       SELECT $2, target.id, $3, $4, $5, '[]', '[]'
+       FROM (${integrationColumns} ORDER BY CASE WHEN c.id = p.id THEN 0 ELSE 1 END, c.id LIMIT 1) target
+       RETURNING id`, [req.integrationHash, randomUUID(), fields.title, fields.quantity ?? '1', fields.checked ?? false],
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Shopping list unavailable' });
+    res.status(201).json({ id: result.rows[0].id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch(`${homeAssistantFeed}/items/:id`, requireIntegrationWriter, async (req, res, next) => {
+  const fields = integrationItemFields(req.body || {});
+  if (!fields || !Object.keys(fields).length) return res.status(400).json({ error: 'Invalid shopping item' });
+  try {
+    const assignments = Object.keys(fields).map((key, index) => `${key} = $${index + 3}`);
+    const result = await pool.query(
+      `UPDATE tasks SET ${assignments.join(', ')}, updated_at = NOW()
+       WHERE id = $2 AND column_id IN (${integrationColumns}) RETURNING id`,
+      [req.integrationHash, req.params.id, ...Object.values(fields)],
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Item unavailable' });
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete(`${homeAssistantFeed}/items/:id`, requireIntegrationWriter, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `DELETE FROM tasks WHERE id = $2 AND column_id IN (${integrationColumns}) RETURNING id`,
+      [req.integrationHash, req.params.id],
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Item unavailable' });
+    res.status(204).end();
   } catch (err) {
     next(err);
   }
@@ -366,7 +448,9 @@ app.get(homeAssistantSettings, requireShoppingBoardOwner, async (req, res, next)
 
 app.post(homeAssistantSettings, requireShoppingBoardOwner, async (req, res, next) => {
   try {
-    const token = `kando_${randomBytes(32).toString('hex')}`;
+    const { writable = false } = req.body || {};
+    if (typeof writable !== 'boolean') return res.status(400).json({ error: 'Invalid access mode' });
+    const token = `kando_${writable ? 'rw_' : ''}${randomBytes(32).toString('hex')}`;
     const result = await pool.query(
       `INSERT INTO home_assistant_tokens (board_id, token_hash)
        SELECT id, $2 FROM projects
