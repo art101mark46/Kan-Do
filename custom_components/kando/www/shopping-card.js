@@ -76,8 +76,6 @@ class KanDoShoppingCard extends HTMLElement {
     this.select = this.shadowRoot.querySelector('select');
     this.form = this.shadowRoot.querySelector('form');
     this.addButton = this.form.querySelector('.add');
-    this.itemInput = this.form.elements.namedItem('item');
-    this.quantityInput = this.form.elements.namedItem('quantity');
     this.quantityLabel = this.shadowRoot.querySelector('.quantity-input');
     this.empty = this.shadowRoot.querySelector('.empty');
     this.error = this.shadowRoot.querySelector('.error');
@@ -107,6 +105,10 @@ class KanDoShoppingCard extends HTMLElement {
     });
   }
 
+  get itemInput() { return this.form.querySelector('input[name="item"]'); }
+
+  get quantityInput() { return this.form.querySelector('input[name="quantity"]'); }
+
   saveDraft(input) {
     if (!this.selected || this.busy) return;
     const draft = this.drafts.get(this.selected) ?? { title: '', quantity: '1' };
@@ -120,7 +122,8 @@ class KanDoShoppingCard extends HTMLElement {
     if (this.busy || !this.available || !(this.features & CREATE)) return;
     const entityId = this.selected;
     const draft = this.drafts.get(entityId);
-    const title = (this.itemInput.value || draft?.title || '').trim();
+    const fields = new FormData(this.form);
+    const title = (fields.get('item') || this.itemInput.value || draft?.title || '').trim();
     if (!title) {
       this.setError('Enter an item name.');
       this.itemInput.focus();
