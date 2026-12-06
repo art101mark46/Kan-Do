@@ -1,5 +1,7 @@
 # Kan-Do for Home Assistant
 
+<img src="../../kan-do-icon.png" alt="Kan-Do logo" width="80">
+
 Kan-Do can mirror a shopping board in Home Assistant as a to-do list. It displays quantities and checked status and refreshes every 30 seconds. Read-only pairing is the default.
 
 ## Install from Marketplace
@@ -18,5 +20,11 @@ Home Assistant loads a first install with a config flow without a restart. Marke
 4. Open Home Assistant's **To-do lists** panel or add a To-do list card and select your Kan-Do entity.
 
 Pairing takes effect immediately. Each token is limited to the selected list. To add, rename, check off or remove items from Home Assistant, select **Allow Home Assistant to edit this list with the new token** before generating or replacing the token. An existing read-only connection can use **Reconfigure** in Home Assistant to switch tokens. Enter a whole-number quantity in the Home Assistant item’s **Description** field. Items removed from Home Assistant are deleted from the board. Kan-Do shows the token only when it is created. Use HTTPS if the connection leaves a trusted local network.
+
+## Add the shopping dashboard card
+
+After installing or updating the integration, follow any restart prompt in Home Assistant and reload your dashboard. In dashboard edit mode, choose **Add card → Kan-Do Shopping**. The integration loads the card automatically.
+
+Use **Shopping list** to switch between Kan-Do and native Home Assistant to-do lists. The card keeps items in the list you choose. Use **Add** and the checkbox for quick shopping, and expand **Checked off** to see completed items. For a Kan-Do list paired with editing access, the card exposes a separate quantity field and **+ / −** buttons. A native Home Assistant list uses the actions it supports and retains its own descriptions.
 
 To disconnect a board, select **Revoke access** in Kan-Do. To reconnect, select **Replace token**, then use the Kan-Do integration's **Reconfigure** menu in Home Assistant and enter the replacement. The earlier preview's environment variables are superseded by this setup.

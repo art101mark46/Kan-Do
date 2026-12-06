@@ -2,7 +2,10 @@
 
 from datetime import timedelta
 import logging
+from pathlib import Path
 
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import CONF_TOKEN, CONF_URL, Platform
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -11,6 +14,20 @@ from .client import KanDoError, ShoppingList, async_fetch_list
 
 LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.TODO]
+
+
+async def async_setup(hass, config):
+    """Serve and register the shopping card with the dashboard frontend."""
+    card_url = "/kando/shopping-card.js"
+    integration_dir = Path(__file__).parent
+    card_file = integration_dir / "www" / "shopping-card.js"
+    icon_file = integration_dir / "brand" / "icon.png"
+    await hass.http.async_register_static_paths([
+        StaticPathConfig(card_url, str(card_file), cache_headers=False),
+        StaticPathConfig("/kando/icon.png", str(icon_file), cache_headers=False),
+    ])
+    add_extra_js_url(hass, card_url)
+    return True
 
 
 async def async_setup_entry(hass, entry):

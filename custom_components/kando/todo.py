@@ -34,6 +34,8 @@ def _quantity(description):
 class KanDoTodoList(CoordinatorEntity, TodoListEntity):
     """Mirror Kan-Do items and send edits when the token permits them."""
 
+    _attr_extra_state_attributes = {"kan_do_shopping_list": True}
+
     def __init__(self, entry, session):
         super().__init__(entry.runtime_data)
         self._attr_unique_id = entry.unique_id

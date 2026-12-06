@@ -3,10 +3,10 @@
   "name": "Kan-Do",
   "codeowners": [],
   "config_flow": true,
-  "dependencies": ["todo"],
+  "dependencies": ["frontend", "todo"],
   "documentation": "https://github.com/art101mark46/Kan-Do/tree/main/integrations/home_assistant",
   "integration_type": "service",
   "issue_tracker": "https://github.com/art101mark46/Kan-Do/issues",
   "iot_class": "local_polling",
-  "version": "0.3.0"
+  "version": "0.4.0"
 }
