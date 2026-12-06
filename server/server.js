@@ -801,6 +801,55 @@ app.post('/api/tasks', async (req, res) => {
   }
 });
 
+app.patch('/api/tasks/:id/quantity', async (req, res) => {
+  try {
+    const { delta, expectedTitle = null } = req.body || {};
+    if (!Number.isSafeInteger(delta) || delta === 0 || delta < -1 || (expectedTitle !== null && typeof expectedTitle !== 'string')) {
+      return res.status(400).json({ error: 'Invalid quantity adjustment' });
+    }
+
+    const id = req.params.id;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { rows: [task] } = await pool.query(
+        `SELECT t.title, t.quantity, t.checked, t.column_id, c.project_id, p.board_type
+         FROM tasks t JOIN columns c ON c.id = t.column_id JOIN projects p ON p.id = c.project_id
+         WHERE t.id = $1`, [id],
+      );
+      if (!task) return res.status(404).json({ error: 'Item not found' });
+      if (!await canEditProjectContent(req, task.project_id)) {
+        return res.status(403).json({ error: 'You do not have permission to edit this project' });
+      }
+      if (task.board_type !== 'shopping' ||
+          (expectedTitle !== null && (task.checked || task.title !== expectedTitle))) {
+        return res.status(409).json({ error: 'Item is no longer available for this adjustment' });
+      }
+
+      const count = Number(task.quantity ?? 1);
+      const next = count + delta;
+      if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(next) || next < 1) {
+        return res.status(409).json({ error: 'Quantity must be a positive whole number within range' });
+      }
+
+      // Compare with the value read above so concurrent increments do not overwrite each other.
+      const result = await pool.query(
+        `UPDATE tasks SET quantity = $1, updated_at = NOW()
+         WHERE id = $2 AND quantity IS NOT DISTINCT FROM $3
+           AND column_id = $4 AND (CAST($5 AS TEXT) IS NULL OR (title = $5 AND checked = FALSE))
+           AND EXISTS (
+             SELECT 1 FROM columns c JOIN projects p ON p.id = c.project_id
+             WHERE c.id = tasks.column_id AND p.id = $6 AND p.board_type = 'shopping'
+           )
+         RETURNING *`, [String(next), id, task.quantity, task.column_id, expectedTitle, task.project_id],
+      );
+      if (result.rows[0]) return res.json(mapTask(result.rows[0]));
+    }
+    return res.status(409).json({ error: 'The item changed. Try again.' });
+  } catch (err) {
+    console.error('Error adjusting item quantity:', err.message);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 app.put('/api/tasks/:id', async (req, res) => {
   try {
     const existing = await pool.query(

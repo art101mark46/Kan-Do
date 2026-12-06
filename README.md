@@ -8,6 +8,8 @@ Choose **Shopping list** when creating a board. Add an item name and a whole-num
 
 People with permission to edit tasks can add and check off items. The board owner or an administrator can convert the shopping list to Kanban. Each item becomes a card in the **Items** column, with its quantity and checked status preserved.
 
+Use **+** and **−** to adjust whole-number quantities, with a minimum of 1. When an unchecked item with the same name is already on the list, choose whether to add to its quantity or create a separate entry.
+
 Shopping list changes require a connection to Kan-Do. Existing Kanban boards keep their current layout.
 
 ## Container images
