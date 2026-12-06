@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated_at TEXT DEFAULT (now())
 );
 
+CREATE TABLE IF NOT EXISTS home_assistant_tokens (
+  board_id TEXT PRIMARY KEY NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE
+);
+
 CREATE TABLE IF NOT EXISTS conflict_votes (
   id TEXT PRIMARY KEY NOT NULL,
   board_id TEXT REFERENCES projects(id) ON DELETE CASCADE,

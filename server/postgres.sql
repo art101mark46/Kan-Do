@@ -59,6 +59,11 @@ DROP TRIGGER IF EXISTS kan_do_shopping_column ON projects;
 CREATE TRIGGER kan_do_shopping_column AFTER INSERT ON projects
   FOR EACH ROW WHEN (NEW.board_type = 'shopping') EXECUTE FUNCTION kan_do_create_shopping_column();
 
+CREATE TABLE IF NOT EXISTS home_assistant_tokens (
+  board_id VARCHAR(50) PRIMARY KEY NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE
+);
+
 CREATE TABLE IF NOT EXISTS conflict_votes (
   id VARCHAR(50) PRIMARY KEY,
   board_id VARCHAR(50) REFERENCES projects(id) ON DELETE CASCADE,

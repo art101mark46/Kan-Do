@@ -535,6 +535,7 @@ export const App: React.FC = () => {
           <ShoppingList key={activeProjectId} boardId={activeProjectId}
             canEdit={canEditTasks || Boolean(currentUser?.isAdmin)}
             canConvert={isOwner || Boolean(currentUser?.isAdmin)}
+            canPair={isOwner}
             onTrash={(item) => setTrashItems((previous) => [{
               id: `trash-shopping-${item.id}`, type: 'task', originalData: item,
               deletedAt: new Date().toISOString(), shoppingItem: true,

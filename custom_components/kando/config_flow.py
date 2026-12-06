@@ -18,6 +18,14 @@ class KanDoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input=None):
         """Validate the server URL and board-scoped token."""
+        return await self._configure("user", user_input)
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Replace the address or token for the same shopping list."""
+        return await self._configure("reconfigure", user_input)
+
+    async def _configure(self, step_id, user_input):
+        entry = self._get_reconfigure_entry() if step_id == "reconfigure" else None
         errors = {}
         if user_input is not None:
             try:
@@ -33,18 +41,25 @@ class KanDoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 except KanDoError:
                     errors["base"] = "cannot_read_list"
                 else:
-                    await self.async_set_unique_id(f"{url}#{board.id}")
-                    self._abort_if_unique_id_configured()
-                    return self.async_create_entry(
-                        title=board.name, data={CONF_URL: url, CONF_TOKEN: token},
-                    )
+                    data = {CONF_URL: url, CONF_TOKEN: token, "board_id": board.id}
+                    if entry is not None:
+                        previous_board = entry.data.get("board_id") or entry.unique_id.rsplit("#", 1)[-1]
+                        if board.id != previous_board:
+                            errors["base"] = "wrong_list"
+                        else:
+                            return self.async_update_reload_and_abort(entry, data_updates=data)
+                    else:
+                        await self.async_set_unique_id(f"{url}#{board.id}")
+                        self._abort_if_unique_id_configured()
+                        return self.async_create_entry(title=board.name, data=data)
 
         return self.async_show_form(
-            step_id="user",
+            step_id=step_id,
             data_schema=vol.Schema({
-                vol.Required(CONF_URL): selector.TextSelector(
-                    selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
-                ),
+                vol.Required(CONF_URL, default=entry.data[CONF_URL] if entry else vol.UNDEFINED):
+                    selector.TextSelector(
+                        selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
+                    ),
                 vol.Required(CONF_TOKEN): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
                 ),

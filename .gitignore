@@ -22,3 +22,5 @@ Archive/
 *.key
 
 data/
+
+__pycache__/

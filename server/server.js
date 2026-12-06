@@ -7,7 +7,7 @@ const multer = require('multer');
 const { rateLimit } = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
-const { createHash, createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
+const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
 
 const app = express();
 
@@ -307,33 +307,22 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-// This token can only read the configured shopping list through this endpoint.
-const homeAssistantBoardId = process.env.HOME_ASSISTANT_BOARD_ID;
-const homeAssistantToken = process.env.HOME_ASSISTANT_TOKEN;
-const homeAssistantTokenHash = homeAssistantToken && Buffer.byteLength(homeAssistantToken) >= 32
-  ? createHash('sha256').update(homeAssistantToken).digest()
-  : null;
+const integrationTokenHash = (token) => createHash('sha256').update(token).digest('hex');
 
 app.get('/api/integrations/home-assistant/shopping-list', async (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
-  if (!homeAssistantBoardId || !homeAssistantTokenHash) {
-    return res.status(404).json({ error: 'Integration is disabled' });
-  }
-  const suppliedToken = /^Bearer (\S+)$/i.exec(req.get('Authorization') || '')?.[1];
-  if (!suppliedToken ||
-      !timingSafeEqual(createHash('sha256').update(suppliedToken).digest(), homeAssistantTokenHash)) {
-    return res.status(401).json({ error: 'Invalid integration token' });
-  }
+  const token = /^Bearer (kando_[a-f0-9]{64})$/i.exec(req.get('Authorization') || '')?.[1];
+  if (!token) return res.status(401).json({ error: 'Invalid integration token' });
 
   try {
     const { rows } = await pool.query(
       `SELECT p.id AS board_id, p.name, t.id, t.title, t.quantity, t.checked
-       FROM projects p LEFT JOIN columns c ON c.project_id = p.id
-       LEFT JOIN tasks t ON t.column_id = c.id
-       WHERE p.id = $1 AND p.board_type = 'shopping' AND COALESCE(p.archived, FALSE) = FALSE
-       ORDER BY t.checked, t.updated_at, t.id`, [homeAssistantBoardId],
+       FROM home_assistant_tokens h JOIN projects p ON p.id = h.board_id
+       LEFT JOIN columns c ON c.project_id = p.id LEFT JOIN tasks t ON t.column_id = c.id
+       WHERE h.token_hash = $1 AND p.board_type = 'shopping' AND COALESCE(p.archived, FALSE) = FALSE
+       ORDER BY t.checked, t.updated_at, t.id`, [integrationTokenHash(token)],
     );
-    if (rows.length === 0) return res.status(404).json({ error: 'Shopping list unavailable' });
+    if (rows.length === 0) return res.status(401).json({ error: 'Shopping list unavailable or invalid token' });
     res.json({
       id: rows[0].board_id,
       name: rows[0].name,
@@ -347,6 +336,60 @@ app.get('/api/integrations/home-assistant/shopping-list', async (req, res, next)
 });
 
 app.use('/api', authMiddleware);
+
+const homeAssistantSettings = '/api/projects/:id/home-assistant';
+
+const requireShoppingBoardOwner = async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { rows: [board] } = await pool.query(
+      "SELECT owner_id FROM projects WHERE id = $1 AND board_type = 'shopping' AND COALESCE(archived, FALSE) = FALSE",
+      [req.params.id],
+    );
+    if (!board || board.owner_id !== req.user.id) {
+      return res.status(404).json({ error: 'Shopping list not found' });
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+};
+
+app.get(homeAssistantSettings, requireShoppingBoardOwner, async (req, res, next) => {
+  try {
+    const result = await pool.query('SELECT 1 FROM home_assistant_tokens WHERE board_id = $1', [req.params.id]);
+    res.json({ enabled: result.rowCount > 0 });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post(homeAssistantSettings, requireShoppingBoardOwner, async (req, res, next) => {
+  try {
+    const token = `kando_${randomBytes(32).toString('hex')}`;
+    const result = await pool.query(
+      `INSERT INTO home_assistant_tokens (board_id, token_hash)
+       SELECT id, $2 FROM projects
+       WHERE id = $1 AND owner_id = $3 AND board_type = 'shopping' AND COALESCE(archived, FALSE) = FALSE
+       ON CONFLICT (board_id) DO UPDATE SET token_hash = EXCLUDED.token_hash
+       RETURNING board_id`, [req.params.id, integrationTokenHash(token), req.user.id],
+    );
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Shopping list not found' });
+    res.status(201).json({ token });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete(homeAssistantSettings, requireShoppingBoardOwner, async (req, res, next) => {
+  try {
+    await pool.query('DELETE FROM home_assistant_tokens WHERE board_id = $1', [req.params.id]);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
 
 app.get('/api/auth/me', async (req, res) => {
   try {
