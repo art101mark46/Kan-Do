@@ -12,6 +12,10 @@ Use **+** and **−** to adjust whole-number quantities, with a minimum of 1. Wh
 
 Shopping list changes require a connection to Kan-Do. Existing Kanban boards keep their current layout.
 
+## Home Assistant preview
+
+The [Home Assistant integration](integrations/home_assistant/README.md) can mirror one shopping list as a read-only to-do entity. Enable it with a dedicated token on a Kan-Do build that includes the preview endpoint.
+
 ## Container images
 
 The [container workflow](https://github.com/art101mark46/Kan-Do/actions/workflows/container.yml) builds and smoke-tests the Linux amd64 image with SQLite and PostgreSQL. Successful builds on `main` publish to GitHub Container Registry as `ghcr.io/art101mark46/kan-do:sha-<12-character-commit>`. Version tags such as `v0.1.0` also publish an image with the same version tag. When the highest numbered release tag passes the build and smoke tests, it also updates `ghcr.io/art101mark46/kan-do:stable`. Prerelease tags such as `v0.2.0-rc.1` leave `stable` on the last promoted release. The workflow summary lists the exact image references.

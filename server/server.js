@@ -7,7 +7,7 @@ const multer = require('multer');
 const { rateLimit } = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
-const { createHmac, randomUUID } = require('node:crypto');
+const { createHash, createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
 
 const app = express();
 
@@ -304,6 +304,45 @@ app.get('/api/health', async (_req, res) => {
   } catch (err) {
     console.error('Health check error:', err.message);
     res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// This token can only read the configured shopping list through this endpoint.
+const homeAssistantBoardId = process.env.HOME_ASSISTANT_BOARD_ID;
+const homeAssistantToken = process.env.HOME_ASSISTANT_TOKEN;
+const homeAssistantTokenHash = homeAssistantToken && Buffer.byteLength(homeAssistantToken) >= 32
+  ? createHash('sha256').update(homeAssistantToken).digest()
+  : null;
+
+app.get('/api/integrations/home-assistant/shopping-list', async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!homeAssistantBoardId || !homeAssistantTokenHash) {
+    return res.status(404).json({ error: 'Integration is disabled' });
+  }
+  const suppliedToken = /^Bearer (\S+)$/i.exec(req.get('Authorization') || '')?.[1];
+  if (!suppliedToken ||
+      !timingSafeEqual(createHash('sha256').update(suppliedToken).digest(), homeAssistantTokenHash)) {
+    return res.status(401).json({ error: 'Invalid integration token' });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `SELECT p.id AS board_id, p.name, t.id, t.title, t.quantity, t.checked
+       FROM projects p LEFT JOIN columns c ON c.project_id = p.id
+       LEFT JOIN tasks t ON t.column_id = c.id
+       WHERE p.id = $1 AND p.board_type = 'shopping' AND COALESCE(p.archived, FALSE) = FALSE
+       ORDER BY t.checked, t.updated_at, t.id`, [homeAssistantBoardId],
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Shopping list unavailable' });
+    res.json({
+      id: rows[0].board_id,
+      name: rows[0].name,
+      items: rows.filter((row) => row.id !== null).map(({ id, title, quantity, checked }) => ({
+        id, title, quantity, checked,
+      })),
+    });
+  } catch (err) {
+    next(err);
   }
 });
 
