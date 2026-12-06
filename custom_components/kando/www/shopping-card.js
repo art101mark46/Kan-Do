@@ -43,9 +43,9 @@ template.innerHTML = `
   </style>
   <ha-card>
     <header><img alt="" width="28" height="28"><h2></h2></header>
-    <label>Shopping list <select></select></label>
+    <select aria-label="Shopping list"></select>
     <form hidden novalidate>
-      <label class="name-input">Item <input name="item" maxlength="255" required></label>
+      <label class="name-input">Item <input name="item" type="text" maxlength="255" enterkeyhint="done" required></label>
       <label class="quantity-input">Quantity
         <input name="quantity" type="number" min="1" max="9007199254740991" step="1" value="1" inputmode="numeric">
       </label>
@@ -87,10 +87,13 @@ class KanDoShoppingCard extends HTMLElement {
     this.config = {};
     this.items = [];
     this.listKey = '';
+    this.drafts = new Map();
     this.subscription = 0;
 
     this.select.addEventListener('change', () => this.selectList(this.select.value));
     this.render();
+    this.form.addEventListener('input', (event) => this.saveDraft(event.target));
+    this.form.addEventListener('change', (event) => this.saveDraft(event.target));
     this.addButton.addEventListener('click', () => this.addItem());
     this.form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -104,9 +107,20 @@ class KanDoShoppingCard extends HTMLElement {
     });
   }
 
+  saveDraft(input) {
+    if (!this.selected || this.busy) return;
+    const draft = this.drafts.get(this.selected) ?? { title: '', quantity: '1' };
+    if (input === this.itemInput) draft.title = input.value;
+    if (input === this.quantityInput) draft.quantity = input.value;
+    this.drafts.set(this.selected, draft);
+    this.setError('');
+  }
+
   addItem() {
     if (this.busy || !this.available || !(this.features & CREATE)) return;
-    const title = this.itemInput.value.trim();
+    const entityId = this.selected;
+    const draft = this.drafts.get(entityId);
+    const title = (this.itemInput.value || draft?.title || '').trim();
     if (!title) {
       this.setError('Enter an item name.');
       this.itemInput.focus();
@@ -123,6 +137,7 @@ class KanDoShoppingCard extends HTMLElement {
       data.description = String(quantity);
     }
     void this.mutate('add_item', data, () => {
+      this.drafts.delete(entityId);
       this.itemInput.value = '';
       this.quantityInput.value = '1';
       this.itemInput.focus();
@@ -227,8 +242,9 @@ class KanDoShoppingCard extends HTMLElement {
     this.select.value = entityId ?? '';
     this.items = [];
     this.details.open = false;
-    this.itemInput.value = '';
-    this.quantityInput.value = '1';
+    const draft = this.drafts.get(entityId);
+    this.itemInput.value = draft?.title ?? '';
+    this.quantityInput.value = draft?.quantity ?? '1';
     this.setError('');
     this.render();
     if (this.available) this.subscribe();
@@ -289,6 +305,8 @@ class KanDoShoppingCard extends HTMLElement {
     this.select.disabled = !this.entity || Boolean(this.busy);
     this.form.hidden = !this.available || !(this.features & CREATE);
     this.addButton.disabled = Boolean(this.busy);
+    this.itemInput.readOnly = Boolean(this.busy);
+    this.quantityInput.readOnly = Boolean(this.busy);
     this.quantityLabel.hidden = !this.hasQuantity;
     const open = this.items.filter((item) => item.status !== CHECKED);
     const checked = this.items.filter((item) => item.status === CHECKED);
