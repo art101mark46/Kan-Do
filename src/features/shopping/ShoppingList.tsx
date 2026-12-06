@@ -18,7 +18,7 @@ export function ShoppingList({ boardId, canEdit, canConvert }: {
   const remaining = items.filter((item) => !item.checked);
   const completed = items.filter((item) => item.checked);
   const [title, setTitle] = useState('');
-  const [quantity, setQuantity] = useState('');
+  const [quantity, setQuantity] = useState('1');
   const [showChecked, setShowChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -38,19 +38,20 @@ export function ShoppingList({ boardId, canEdit, canConvert }: {
 
   function addItem(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim() || !defaultColumn) return;
+    const count = Number(quantity);
+    if (!title.trim() || !defaultColumn || !Number.isSafeInteger(count) || count < 1) return;
     void save(async () => {
       const response = await apiCall('/api/tasks', {
         method: 'POST',
         body: JSON.stringify({
           columnId: defaultColumn.id,
-          title: title.trim(), quantity: quantity.trim() || null,
+          title: title.trim(), quantity: count,
         }),
       });
       const item: Task = await response.json();
       useKanbanStore.setState((state) => ({ tasks: [...state.tasks, item] }));
       setTitle('');
-      setQuantity('');
+      setQuantity('1');
     });
   }
 
@@ -108,7 +109,9 @@ export function ShoppingList({ boardId, canEdit, canConvert }: {
               <input className={inputStyle} value={title} onChange={(event) => setTitle(event.target.value)} disabled={busy} maxLength={255} required />
             </label>
             <label className="flex w-24 flex-col gap-1 text-sm sm:w-32">Quantity
-              <input className={inputStyle} value={quantity} onChange={(event) => setQuantity(event.target.value)} disabled={busy} maxLength={40} />
+              <input className={inputStyle} type="number" inputMode="numeric" min={1} step={1}
+                max={Number.MAX_SAFE_INTEGER} required value={quantity}
+                onChange={(event) => setQuantity(event.target.value)} disabled={busy} />
             </label>
             <button type="submit" disabled={busy || !title.trim() || !defaultColumn}
               className="inline-flex h-11 items-center gap-1 rounded-lg bg-blue-600 px-3 font-semibold text-white disabled:opacity-50">

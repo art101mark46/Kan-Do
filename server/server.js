@@ -717,15 +717,23 @@ const taskFields = {
   checked: 'checked',
 };
 
-const validListFields = (body) => (
-  (!hasOwn(body, 'quantity') || body.quantity === null || (typeof body.quantity === 'string' && [...body.quantity].length <= 40)) &&
-  (!hasOwn(body, 'checked') || typeof body.checked === 'boolean')
-);
+const normalizeListFields = (body) => {
+  if (hasOwn(body, 'checked') && typeof body.checked !== 'boolean') return false;
+  if (!hasOwn(body, 'quantity') || body.quantity === null) return true;
+
+  const { quantity } = body;
+  if (typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity > 0) {
+    body.quantity = String(quantity);
+    return true;
+  }
+  // Existing items and API clients can still carry quantities such as "2 bags".
+  return typeof quantity === 'string' && [...quantity].length <= 40;
+};
 
 app.post('/api/tasks', async (req, res) => {
   try {
     const body = normalizeAliases(req.body || {}, { columnId: 'column_id', dueDate: 'due_date' });
-    if (!validListFields(body)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
+    if (!normalizeListFields(body)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
     const {
       id = randomUUID(),
       column_id: columnId,
@@ -811,7 +819,7 @@ app.put('/api/tasks/:id', async (req, res) => {
     }
 
     const body = normalizeAliases(req.body || {}, { columnId: 'column_id', dueDate: 'due_date' });
-    if (!validListFields(body)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
+    if (!normalizeListFields(body)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
     const moved = hasOwn(body, 'column_id') && body.column_id !== oldColumnId;
     let activityProjectId = oldProjectId;
     if (moved) {
@@ -1082,7 +1090,7 @@ app.post('/api/sync/push', async (req, res) => {
       (hasOwn(data, 'project_id') && data.project_id !== boardId)
     )) return denied();
 
-    if (entityType === 'task' && !validListFields(data)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
+    if (entityType === 'task' && !normalizeListFields(data)) return res.status(400).json({ error: 'Invalid quantity or checked status' });
 
     if (entityType === 'task' && (operation === 'create' || hasOwn(data, 'column_id'))) {
       const target = await pool.query('SELECT 1 FROM columns WHERE id = $1 AND project_id = $2', [data.column_id, boardId]);

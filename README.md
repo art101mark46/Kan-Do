@@ -4,7 +4,7 @@ Kan-Do is a self-hosted Kanban board for organizing projects, tasks and attachme
 
 ## Shopping list boards
 
-Choose **Shopping list** when creating a board. Add an item name and an optional quantity such as `2 packs`. Checking an item moves it to the collapsible **Checked off** group. Uncheck an item to return it to the main list.
+Choose **Shopping list** when creating a board. Add an item name and a whole-number quantity. Quantity starts at `1`. Existing quantities written as text remain visible. Checking an item moves it to the collapsible **Checked off** group. Uncheck an item to return it to the main list.
 
 People with permission to edit tasks can add and check off items. The board owner or an administrator can convert the shopping list to Kanban. Each item becomes a card in the **Items** column, with its quantity and checked status preserved.
 
@@ -12,9 +12,9 @@ Shopping list changes require a connection to Kan-Do. Existing Kanban boards kee
 
 ## Container images
 
-The [container workflow](https://github.com/art101mark46/Kan-Do/actions/workflows/container.yml) builds and smoke-tests the Linux amd64 image with SQLite and PostgreSQL. Successful builds on `main` publish to GitHub Container Registry as `ghcr.io/art101mark46/kan-do:sha-<12-character-commit>`. Version tags such as `v0.1.0` also publish an image with the same version tag. The workflow summary lists the exact image reference.
+The [container workflow](https://github.com/art101mark46/Kan-Do/actions/workflows/container.yml) builds and smoke-tests the Linux amd64 image with SQLite and PostgreSQL. Successful builds on `main` publish to GitHub Container Registry as `ghcr.io/art101mark46/kan-do:sha-<12-character-commit>`. Version tags such as `v0.1.0` also publish an image with the same version tag. When the highest numbered release tag passes the build and smoke tests, it also updates `ghcr.io/art101mark46/kan-do:stable`. Prerelease tags such as `v0.2.0-rc.1` leave `stable` on the last promoted release. The workflow summary lists the exact image references.
 
-For Unraid, enter that image reference in the container template's **Repository** field. Choose a specific tested tag. For an existing PostgreSQL installation, keep its database settings, network, port and upload mapping. Back up the database and uploads before upgrading. For a SQLite trial, use a separate container and a dedicated data volume.
+For Unraid, enter that image reference in the container template's **Repository** field. Use a versioned or commit tag to pin a build. Once the first stable release is published, use `ghcr.io/art101mark46/kan-do:stable` to follow releases through **Check for Updates**. Remove `--pull=never` when switching to registry-driven updates, and verify Unraid can pull from GHCR before changing the live container. For an existing PostgreSQL installation, keep its database settings, network, port and upload mapping. Back up the database and uploads before upgrading. For a SQLite trial, use a separate container and a dedicated data volume.
 
 The commands below also work with a locally built image. To use a published image, omit the build step and replace `kan-do` at the end of the run command with the published image reference.
 

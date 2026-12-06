@@ -99,4 +99,16 @@ jobs:
             docker tag "$LOCAL_IMAGE" "$version"
             docker push "$version"
             printf 'Release tag `%s`\n' "$version" >> "$GITHUB_STEP_SUMMARY"
+
+            if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              latest_release="$(git ls-remote --tags --refs origin 'refs/tags/v*' \
+                | awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {sub(/^refs\/tags\//, "", $2); print $2}' \
+                | sort -V | tail -n 1)"
+              if [[ "$GITHUB_REF_NAME" == "$latest_release" ]]; then
+                stable="$REGISTRY_IMAGE:stable"
+                docker tag "$LOCAL_IMAGE" "$stable"
+                docker push "$stable"
+                printf 'Stable tag `%s` now points to `%s`\n' "$stable" "$version" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
           fi
