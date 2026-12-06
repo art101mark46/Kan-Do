@@ -26,6 +26,9 @@ template.innerHTML = `
     button { min-height: 44px; min-width: 44px; color: inherit; cursor: pointer;
       background: transparent; border: 1px solid var(--divider-color); border-radius: 8px; }
     button:disabled { opacity: .5; cursor: default; }
+    .rename-form { flex: 1; margin: 6px 0; }
+    .rename-form input { flex: 1 1 120px; width: auto; }
+    .rename-form button, .rename { padding: 0 8px; }
     .add { padding: 0 14px; border: 0; color: var(--text-primary-color, white);
       background: var(--primary-color, #1976d2); font-weight: 600; }
     ul { list-style: none; margin: 6px 0; padding: 0; }
@@ -154,7 +157,8 @@ class KanDoShoppingCard extends HTMLElement {
       title: 'Title',
       hide_title: 'Hide title',
       hide_logo: 'Hide logo',
-      entity: 'Default shopping list',
+      entity: 'Shopping list',
+      single_list: 'Single-list mode',
     };
     return {
       schema: [
@@ -162,23 +166,29 @@ class KanDoShoppingCard extends HTMLElement {
         { name: 'hide_title', selector: { boolean: {} } },
         { name: 'hide_logo', selector: { boolean: {} } },
         { name: 'entity', selector: { entity: { filter: [{ domain: 'todo' }] } } },
+        { name: 'single_list', selector: { boolean: {} } },
       ],
       computeLabel: ({ name }) => labels[name],
       computeHelper: ({ name }) => ({
         title: 'Leave blank to use Shopping.',
-        entity: 'The list shown when the card first opens. You can still switch lists.',
+        entity: 'The list shown when the card first opens.',
+        single_list: 'Show only the selected list and hide the list picker.',
       })[name],
     };
   }
 
   setConfig(config) {
-    if (config.entity !== this.config.entity) this.selectDefaultList = true;
+    if (config.entity !== this.config.entity || config.single_list !== this.config.single_list) {
+      this.selectDefaultList = true;
+    }
     this.config = config;
+    this.select.hidden = config.single_list === true;
     this.titleElement.textContent = String(config.title || '').trim() || 'Shopping';
     this.titleElement.hidden = config.hide_title === true;
     this.logo.hidden = config.hide_logo === true;
     this.header.hidden = this.titleElement.hidden && this.logo.hidden;
     this.updateLists();
+    this.render();
   }
 
   getCardSize() { return 5; }
@@ -220,8 +230,9 @@ class KanDoShoppingCard extends HTMLElement {
     }
     const selected = this.selectDefaultList ? undefined : this.selected;
     this.selectDefaultList = false;
-    const next = [selected, this.config.entity, lists[0]?.entity_id]
-      .find((id) => lists.some((entity) => entity.entity_id === id));
+    const candidates = this.config.single_list === true
+      ? [this.config.entity] : [selected, this.config.entity, lists[0]?.entity_id];
+    const next = candidates.find((id) => lists.some((entity) => entity.entity_id === id));
     const previousEntity = this.entity;
     const wasAvailable = this.available;
     this.entity = lists.find((entity) => entity.entity_id === next);
@@ -244,6 +255,7 @@ class KanDoShoppingCard extends HTMLElement {
     this.entity = entityId ? this._hass.states[entityId] : undefined;
     this.select.value = entityId ?? '';
     this.items = [];
+    this.renameDraft = undefined;
     this.details.open = false;
     const draft = this.drafts.get(entityId);
     this.itemInput.value = draft?.title ?? '';
@@ -323,7 +335,9 @@ class KanDoShoppingCard extends HTMLElement {
     this.details.hidden = !this.available || !checked.length;
     this.details.querySelector('summary').textContent = `Checked off (${checked.length})`;
     this.empty.hidden = this.available && open.length > 0;
-    this.empty.textContent = !this.entity ? 'No to-do lists found.' : !this.available
+    const missing = this.config.single_list === true
+      ? 'Choose an available shopping list in the card settings.' : 'No to-do lists found.';
+    this.empty.textContent = !this.entity ? missing : !this.available
       ? 'This list is unavailable.' : checked.length ? 'Everything is checked off.' : 'Your list is empty.';
   }
 
@@ -331,6 +345,10 @@ class KanDoShoppingCard extends HTMLElement {
     list.replaceChildren();
     for (const item of items) {
       const row = addElement(list, 'li');
+      if (this.renameDraft?.uid === item.uid && (this.features & UPDATE)) {
+        this.renderRenameForm(row, item);
+        continue;
+      }
       const label = addElement(row, 'label', 'item-label');
       const checkbox = addElement(label, 'input');
       checkbox.type = 'checkbox';
@@ -341,6 +359,19 @@ class KanDoShoppingCard extends HTMLElement {
         item: item.uid, status: checkbox.checked ? CHECKED : 'needs_action',
       }));
       addElement(label, 'span', '', item.summary);
+      if (this.features & UPDATE) {
+        const rename = addElement(row, 'button', 'rename', 'Edit');
+        rename.type = 'button';
+        rename.disabled = Boolean(this.busy);
+        rename.dataset.shoppingFocus = `${item.uid}:edit`;
+        rename.setAttribute('aria-label', `Rename ${item.summary}`);
+        rename.addEventListener('click', () => {
+          this.renameDraft = { uid: item.uid, title: item.summary };
+          this.setError('');
+          this.render();
+          this.shadowRoot.querySelector('.rename-form input')?.select();
+        });
+      }
 
       if (this.hasQuantity) {
         const count = item.description == null ? 1 : Number(item.description);
@@ -367,6 +398,52 @@ class KanDoShoppingCard extends HTMLElement {
         }
       }
     }
+  }
+
+  renderRenameForm(row, item) {
+    const form = addElement(row, 'form', 'rename-form');
+    form.noValidate = true;
+    const input = addElement(form, 'input');
+    input.type = 'text';
+    input.setAttribute('aria-label', `New name for ${item.summary}`);
+    input.dataset.shoppingFocus = `${item.uid}:rename`;
+    input.value = this.renameDraft.title;
+    input.readOnly = Boolean(this.busy);
+    if (this.entity?.attributes.kan_do_shopping_list) input.maxLength = 255;
+    input.addEventListener('input', () => {
+      this.renameDraft.title = input.value;
+      this.setError('');
+    });
+    const save = addElement(form, 'button', '', 'Save');
+    save.type = 'submit';
+    save.disabled = Boolean(this.busy);
+    const cancel = addElement(form, 'button', '', 'Cancel');
+    cancel.type = 'button';
+    cancel.disabled = Boolean(this.busy);
+    const close = () => {
+      this.renameDraft = undefined;
+      this.setError('');
+      this.render();
+      [...this.shadowRoot.querySelectorAll('.rename')]
+        .find((button) => button.dataset.shoppingFocus === `${item.uid}:edit`)?.focus();
+    };
+    cancel.addEventListener('click', close);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !this.busy) close();
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (this.busy) return;
+      const title = input.value.trim();
+      if (!title) {
+        this.setError('Enter an item name.');
+        input.focus();
+      } else if (title === item.summary) {
+        close();
+      } else {
+        void this.mutate('update_item', { item: item.uid, rename: title }, close);
+      }
+    });
   }
 }
 
